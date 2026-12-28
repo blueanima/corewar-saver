@@ -52,7 +52,7 @@ int main(int argc, char **argv)
     @autoreleasepool {
         [NSApplication sharedApplication];
         NSString *dir = argc > 1 ? [NSString stringWithUTF8String:argv[1]]
-                                 : @"/Users/ra/WorkBuddy/2026-12-13-16-28-52/corewar-saver/build";
+                                 : @"/Users/ra/WorkBuddy/2026-12-26-16-11-26/corewar-saver/build";
         NSRect frame = NSMakeRect(0, 0, 1440, 900);
         CoreWarView *view = [[CoreWarView alloc] initWithFrame:frame isPreview:NO];
         NSWindow *win = [[NSWindow alloc] initWithContentRect:frame
