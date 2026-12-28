@@ -26,8 +26,8 @@ Requirements:
   macOS with Xcode Command Line Tools (clang, ScreenSaver.framework)
 
 Then enable in: System Settings -> Wallpaper -> Screen Saver -> Core War
-Defaults: 80 cycles/s, phosphor decay 1800, run-through with key-point freezes
-(2.4s hold, 4.5s minimum live gap; kill > scan hit > split > bomb),
+Defaults: 24 cycles/s, phosphor decay 1800, run-through with key-point freezes
+(3.2s hold, 4.5s minimum live gap; kill > scan hit > split > bomb),
 CRT scanlines + vignette, folded step digest (repeats merged as xN),
 bilingual tactical key-point commentary. Optional principle pause is off by default.
 Configuration: click Options to choose warrior set, speed (4-480 cycles/s),
@@ -98,6 +98,29 @@ render() {
     make_assets
 }
 
+# macOS 26/27 caches legacy saver thumbnails in a per-user temp cache and
+# never refreshes an entry once created. If the cached tile is Apple's default
+# blue spiral (from an install before thumbnail.png existed), replace only
+# those stale entries with the real screenshot thumbnail.
+refresh_host_thumbnail_cache() {
+    local swirl="b175e3e2500707860fe6b5ccd827a88a4be17ddc1610907bc399499c0f770e39"
+    local cache="${TMPDIR%/T}/C/com.apple.wallpaper.extension.legacy/com.apple.wallpaper.legacy.thumbnails"
+    [ -d "$cache" ] || return 0
+    local f h updated=0
+    for f in "$cache"/*.png; do
+        [ -f "$f" ] || continue
+        h="$(shasum -a 256 "$f" | awk '{print $1}')"
+        if [ "$h" = "$swirl" ]; then
+            sips -z 130 214 "$HOME/Library/Screen Savers/CoreWar.saver/Contents/Resources/thumbnail.png" --out "$f" >/dev/null
+            updated=$((updated + 1))
+        fi
+    done
+    if [ "$updated" -gt 0 ]; then
+        killall WallpaperLegacyExtension legacyScreenSaver 2>/dev/null || true
+        echo "Refreshed $updated stale blue-spiral thumbnail cache entries"
+    fi
+}
+
 verify() {
     clang -std=gnu11 -O2 -fobjc-arc -fmodules \
         -isysroot "$(xcrun --show-sdk-path)" \
@@ -121,7 +144,7 @@ case "${1:-}" in
     --help|-h) help ;;
     --verify)  verify ;;
     --clean)   clean ;;
-    --install) build; make_assets; mkdir -p "$HOME/Library/Screen Savers"; rm -rf "$HOME/Library/Screen Savers/CoreWar.saver"; cp -R "$BUNDLE" "$HOME/Library/Screen Savers/CoreWar.saver"; codesign --force --deep -s - "$HOME/Library/Screen Savers/CoreWar.saver" >/dev/null 2>&1 || true; echo "Installed: $HOME/Library/Screen Savers/CoreWar.saver" ;;
+    --install) build; make_assets; mkdir -p "$HOME/Library/Screen Savers"; rm -rf "$HOME/Library/Screen Savers/CoreWar.saver"; cp -R "$BUNDLE" "$HOME/Library/Screen Savers/CoreWar.saver"; codesign --force --deep -s - "$HOME/Library/Screen Savers/CoreWar.saver" >/dev/null 2>&1 || true; refresh_host_thumbnail_cache; echo "Installed: $HOME/Library/Screen Savers/CoreWar.saver" ;;
     --render)  render ;;
     --run)     run_preview "$@" ;;
     "")        build ;;

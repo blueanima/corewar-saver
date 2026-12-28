@@ -1,8 +1,8 @@
 # 磁芯大战屏幕保护 / Core War Screensaver
 
-桌面一闲，8000 格环形内存里六支 Redcode 战士互相覆写、投弹、分裂，直到只剩一个存活。macOS 原生 `.saver`，中英双语：普通步骤高速直跑，只在关键步骤定格、解说。
+桌面一闲，8000 格环形内存里六支 Redcode 战士互相覆写、投弹、分裂，直到只剩一个存活。macOS 原生 `.saver`，中英双语：普通步骤直接跑，只在关键步骤定格、解说。
 
-Idle the desktop into an 8000-cell circular MARS arena where six Redcode warriors overwrite, bomb, and split until one survives. Native macOS `.saver`, bilingual UI: ordinary steps run flat-out, freezing only on key tactical moments with commentary.
+Idle the desktop into an 8000-cell circular MARS arena where six Redcode warriors overwrite, bomb, and split until one survives. Native macOS `.saver`, bilingual UI: ordinary steps run straight through, freezing only on key tactical moments with commentary.
 
 **[下载最新版 / Download latest](https://github.com/blueanima/corewar-saver/releases/latest)**
 ·
@@ -33,9 +33,9 @@ Wide live view: core arena on the left with a live "Now Executing" readout in it
 
 ![宽屏运行 / Wide live](docs/screenshots/wide-live.png)
 
-关键点定格：默认 80 周期/秒高速直跑，冷却窗口内的最高优先级事件（击杀 > 扫描命中 > 分裂 > 投弹）触发定格 2.4 秒，右侧中英解说卡说明这一步在做什么；两次定格之间至少连续运行 4.5 秒。
+关键点定格：默认 24 周期/秒直跑，冷却窗口内的最高优先级事件（击杀 > 扫描命中 > 分裂 > 投弹）触发定格 3.2 秒，右侧中英解说卡说明这一步在做什么；两次定格之间至少连续运行 4.5 秒。
 
-Key-point freeze: runs at 80 cycles/s by default; the highest-priority event since the last pause (kill > scan hit > split > bomb) freezes the arena for 2.4 s with a bilingual commentary card, with at least 4.5 s of uninterrupted running between freezes.
+Key-point freeze: runs at 24 cycles/s by default; the highest-priority event since the last pause (kill > scan hit > split > bomb) freezes the arena for 3.2 s with a bilingual commentary card, with at least 4.5 s of uninterrupted running between freezes.
 
 ![关键点解说 / Key-point commentary](docs/screenshots/key-commentary.png)
 
@@ -67,8 +67,8 @@ System Settings cover thumbnail, captured from a real running frame.
 - **DAT 即炸弹 / DAT as bomb**：把 `DAT` 写进别人代码就是投弹，红色闪点为落点；执行到 `DAT` 的进程立即终止。
 - **扫描与增殖 / Scan & split**：`CMP` 扫描目标，`SPL` 指数扩张；战士全部进程消亡即出局，最后存活者胜出。
 - **六个经典战士 / Six classic warriors**：`imp` 小鬼、`dwarf` 矮人、`paper` 纸片、`stone` 石头、`scanner` 扫描器、`vampire` 吸血鬼；三组预设可切换。
-- **重复自动合并 / Folded step digest**：默认 80 周期/秒高速运行，连续相同的指令自动折叠成一条并显示 `×N` 重复次数；左下角常驻「当前步骤」卡显示正在执行的 Redcode 与中英含义，不刷屏。
-- **只在关键步骤定格 / Freeze only on key points**：冷却窗口内按优先级（击杀 > 扫描命中 > 分裂 > 投弹）挑一个事件定格 2.4 秒，两次定格之间至少连跑 4.5 秒；事件面板下半部的中英解说卡解释「发生了什么、后果是什么」，其余步骤全部直接跑过。
+- **重复自动合并 / Folded step digest**：默认 24 周期/秒运行，连续相同的指令自动折叠成一条并显示 `×N` 重复次数；左下角常驻「当前步骤」卡显示正在执行的 Redcode 与中英含义，不刷屏。
+- **只在关键步骤定格 / Freeze only on key points**：冷却窗口内按优先级（击杀 > 扫描命中 > 分裂 > 投弹）挑一个事件定格 3.2 秒，两次定格之间至少连跑 4.5 秒；事件面板下半部的中英解说卡解释「发生了什么、后果是什么」，其余步骤全部直接跑过。
 - **步骤摘要 / STEP DIGEST**：显示最近折叠后的周期、战士、地址与反汇编，底部固定统计折叠率与指令含义，文字自动截断不重叠。
 - **90 年代 CRT 质感 / 90s CRT phosphor**：P1 绿、琥珀、柔玫瑰配色，扫描线与边缘暗角；可选的自动原理暂停（3–30 秒运行 / 1.5–10 秒暂停）默认关闭。
 - **全界面中英双语 / Fully bilingual**：配置弹框、HUD、四个遥测面板、图例、讲解卡片、事件类型与指令提示全部中英对照（Redcode 指令保留原语法）。
@@ -78,7 +78,7 @@ System Settings cover thumbnail, captured from a real running frame.
 | 项目 / Option | 中文 | English |
 | --- | --- | --- |
 | Warrior set / 战士组合 | 六战士混战 / 复制者对轰炸机 / 经典小鬼对矮人 | All-out melee (6) / Replicator vs bomber (3) / Classic imp vs dwarf (2) |
-| Speed / 速度 | 4–480 周期/秒，默认 80 | 4–480 cycles/s, default 80 |
+| Speed / 速度 | 4–480 周期/秒，默认 24 | 4–480 cycles/s, default 24 |
 | Phosphor decay / 磷光衰减 | 60–6000，默认 1800 | 60–6000, default 1800 |
 | Auto principle pause / 自动原理暂停 | 开关，默认关（不打断运行） | Toggle, off by default (run-through) |
 | Run interval / 运行时长 | 3–30 秒，默认 18（仅自动原理暂停开启时生效） | 3–30 s, default 18 (only with auto principle pause on) |

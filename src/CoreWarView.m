@@ -7,7 +7,7 @@
 #define kMaxWarriors 6
 #define kNumPrinciples 6
 
-#define kSpeedDefault    80.0
+#define kSpeedDefault    24.0
 #define kSpeedMin         4.0
 #define kSpeedMax       480.0
 #define kTrailDefault  1800.0
@@ -23,9 +23,9 @@
 /* Key-step commentary: run flat-out between key points, then freeze briefly
    on the single most important event (kill > scan > split > bomb). */
 #define kKeyGapDefault    4.5   /* live seconds before another freeze */
-#define kKeyHoldDefault   2.4   /* freeze seconds per key point */
+#define kKeyHoldDefault   3.2   /* freeze seconds per key point */
 #define kKeyHoldMax       6.0
-#define kDefaultsRev        2   /* bump to migrate old persisted speeds */
+#define kDefaultsRev        3   /* bump to migrate old persisted speeds */
 
 /* Muted phosphor palette: 1990s CRT terminal, not modern neon. */
 static const CGFloat kWarriorRGB[kMaxWarriors][3] = {
@@ -102,6 +102,19 @@ static const CWPrinciple kPrinciples[kNumPrinciples] = {
 static double cw_clamp(double v, double lo, double hi)
 {
     return v < lo ? lo : (v > hi ? hi : v);
+}
+
+/* Speed slider is quadratic so the slow, readable range is easy to fine-tune. */
+static CGFloat cwSliderFromSpeed(double s)
+{
+    double t = (cw_clamp(s, kSpeedMin, kSpeedMax) - kSpeedMin) / (kSpeedMax - kSpeedMin);
+    return (CGFloat)sqrt(t);
+}
+
+static double cwSpeedFromSlider(CGFloat t)
+{
+    double v = kSpeedMin + (kSpeedMax - kSpeedMin) * (double)t * (double)t;
+    return cw_clamp(v, kSpeedMin, kSpeedMax);
 }
 
 static CGColorRef cwCG(CGFloat r, CGFloat g, CGFloat b, CGFloat a)
@@ -1635,7 +1648,8 @@ static int cwDrawWrapped(NSString *s, CGFloat x, CGFloat yTop, CGFloat w,
 
     [v addSubview:[self label:@"Speed (cycles/s) / 速度（周期/秒）" at:NSMakePoint(20, 220) bold:NO]];
     NSSlider *sp = [[NSSlider alloc] initWithFrame:NSMakeRect(280, 218, 260, 20)];
-    [sp setMinValue:kSpeedMin]; [sp setMaxValue:kSpeedMax]; [sp setDoubleValue:_speed];
+    [sp setMinValue:0.0]; [sp setMaxValue:1.0];
+    [sp setDoubleValue:cwSliderFromSpeed(_speed)];
     [sp setTarget:self]; [sp setAction:@selector(speedChanged:)];
     [v addSubview:sp];
 
@@ -1715,7 +1729,7 @@ static int cwDrawWrapped(NSString *s, CGFloat x, CGFloat yTop, CGFloat w,
 
 - (IBAction)speedChanged:(id)sender
 {
-    _speed = [(NSSlider *)sender doubleValue];
+    _speed = cwSpeedFromSlider([(NSSlider *)sender doubleValue]);
     [[NSUserDefaults standardUserDefaults] setDouble:_speed forKey:@"CoreWarSaver.speed"];
 }
 

@@ -14,7 +14,7 @@ int main(int argc, char **argv)
         /* Exercise the optional periodic principle pause in this process's
            own defaults domain without touching the installed saver's prefs. */
         [[NSUserDefaults standardUserDefaults] setBool:YES forKey:@"CoreWarSaver.autoPause"];
-        [[NSUserDefaults standardUserDefaults] setInteger:2 forKey:@"CoreWarSaver.rev"];
+        [[NSUserDefaults standardUserDefaults] setInteger:3 forKey:@"CoreWarSaver.rev"];
 
         NSString *path = argc > 1 ? [NSString stringWithUTF8String:argv[1]]
                                   : [@"~/Library/Screen Savers/CoreWar.saver" stringByExpandingTildeInPath];
