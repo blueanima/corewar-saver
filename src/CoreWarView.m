@@ -7,7 +7,7 @@
 #define kMaxWarriors 6
 #define kNumPrinciples 6
 
-#define kSpeedDefault     4.0
+#define kSpeedDefault     6.0
 #define kSpeedMin         2.0
 #define kSpeedMax       240.0
 #define kTrailDefault  1800.0
@@ -227,9 +227,6 @@ static const char *cwOpHint(CWOpcode op)
         _phase = CWPhaseLive;
         _principleIndex = 0;
         _roundOver = NO;
-        memset(&_shown, 0, sizeof(_shown));
-        _shown.warrior = -1;
-        _shownAt = 0;
         _sheet = nil;
         [self setupPrograms];
         cw_init(&_mars, (uint64_t)time(NULL) ^ 0x5A17C0DEULL);
@@ -341,11 +338,6 @@ static const char *cwOpHint(CWOpcode op)
             }
         }
     }
-    if (_phase == CWPhaseLive && _mars.trace_count > 0 &&
-        (now - _shownAt >= 2.0 || _mars.cycle - _shown.cycle >= 8 || _shown.warrior < 0)) {
-        _shown = _mars.trace[(_mars.trace_head - 1 + CW_MAX_TRACE) % CW_MAX_TRACE];
-        _shownAt = now;
-    }
     _scanPhase = fmod(_scanPhase + 0.0020, 1.0);
     [self setNeedsDisplay:YES];
 }
@@ -435,110 +427,6 @@ static const char *cwOpHint(CWOpcode op)
     CGContextSetFillColorWithColor(ctx, bfg);
     CGContextFillRect(ctx, CGRectMake(x + 20, barY, barW * frac, 3));
     CGColorRelease(bfg);
-}
-
-/* ---------- minimal single-instruction readout ---------- */
-
-- (void)drawInstructionDock:(CGContextRef)ctx bounds:(NSRect)bounds
-                         x:(CGFloat)x yTop:(CGFloat)yTop w:(CGFloat)w h:(CGFloat)h
-                    compact:(BOOL)compact
-{
-    CGRect r = CGRectMake(x, bounds.size.height - yTop - h, w, h);
-    CGColorRef bg = cwCG(0.018, 0.040, 0.040, 0.90);
-    CGContextSetFillColorWithColor(ctx, bg);
-    CGContextFillRect(ctx, r);
-    CGColorRelease(bg);
-
-    int ow = (_shown.warrior >= 0 && _shown.warrior < _programCount) ? _shown.warrior : 0;
-    CGColorRef accent = cwCG(kWarriorRGB[ow][0], kWarriorRGB[ow][1], kWarriorRGB[ow][2], 0.95);
-    CGContextSetFillColorWithColor(ctx, accent);
-    CGContextFillRect(ctx, CGRectMake(x, r.origin.y + r.size.height - 3.0, w, 3.0));
-    CGColorRelease(accent);
-
-    CGColorRef edge = cwCG(kWarriorRGB[ow][0], kWarriorRGB[ow][1], kWarriorRGB[ow][2], 0.42);
-    CGContextSetStrokeColorWithColor(ctx, edge);
-    CGContextSetLineWidth(ctx, 1.0);
-    CGContextStrokeRect(ctx, r);
-    CGColorRelease(edge);
-
-    CGColorRef swatch = cwCG(kWarriorRGB[ow][0], kWarriorRGB[ow][1], kWarriorRGB[ow][2], 0.98);
-    CGContextSetFillColorWithColor(ctx, swatch);
-    CGContextFillRect(ctx, CGRectMake(x + 14, bounds.size.height - yTop - (compact ? 30 : 36),
-                                      compact ? 12 : 16, compact ? 12 : 16));
-    CGColorRelease(swatch);
-
-    NSColor *wcol = cwWarriorNS(ow, 0.98);
-    NSString *wname = [NSString stringWithFormat:@"%s %@",
-                       _programs[ow].name,
-                       [NSString stringWithUTF8String:kWarriorCN[ow]]];
-    cwText(wname, x + (compact ? 32 : 38), yTop + (compact ? 9 : 12), bounds,
-           compact ? 15.0 : 21.0, wcol, YES);
-
-    if (!compact) {
-        cwText([NSString stringWithUTF8String:kWarriorRole[ow]],
-               x + 38, yTop + 42, bounds, 11.5,
-               cwNS(0.50, 0.66, 0.60, 0.88), NO);
-        NSString *meta = [NSString stringWithFormat:@"周期 CYC %06u   ·   地址 0x%04X   ·   每 2 秒更新 / 2s READOUT",
-                          _shown.cycle, _shown.addr];
-        cwText(meta, x + w - 430, yTop + 16, bounds, 11.0,
-               cwNS(0.58, 0.76, 0.70, 0.90), NO);
-    } else {
-        NSString *meta = [NSString stringWithFormat:@"周期 CYC %06u  0x%04X",
-                          _shown.cycle, _shown.addr];
-        cwText(meta, x + w - 168, yTop + 11, bounds, 10.0,
-               cwNS(0.58, 0.76, 0.70, 0.90), NO);
-    }
-
-    NSString *ins = [NSString stringWithUTF8String:_shown.text];
-    cwText(ins, x + (compact ? 14 : 38), yTop + (compact ? 34 : 66), bounds,
-           compact ? 18.0 : 28.0, wcol, YES);
-
-    cwText([NSString stringWithUTF8String:cwOpHint(_shown.op)],
-           x + (compact ? 14 : 38), yTop + (compact ? 60 : 104), bounds,
-           compact ? 11.0 : 13.5,
-           cwNS(0.66, 0.86, 0.80, 0.94), NO);
-}
-
-- (void)drawMiniLegend:(CGContextRef)ctx bounds:(NSRect)bounds
-                    x:(CGFloat)x yTop:(CGFloat)yTop w:(CGFloat)w
-               compact:(BOOL)compact
-{
-    CGFloat sw = compact ? 8.0 : 9.0;
-    CGFloat fs = compact ? 9.5 : 10.5;
-    CGFloat ly = yTop + (compact ? 2.0 : 4.0);
-    CGFloat cx = x + 4.0;
-    if (!compact) {
-        cwText(@"图例 LEGEND", cx, ly, bounds, fs,
-               cwNS(0.56, 0.86, 0.78, 0.94), YES);
-        cx += 78.0;
-    }
-
-    for (int i = 0; i < _programCount; i++) {
-        int owner = kPresetIdx[_preset][i];
-        CGColorRef c = cwCG(kWarriorRGB[owner][0], kWarriorRGB[owner][1],
-                            kWarriorRGB[owner][2], 0.96);
-        CGContextSetFillColorWithColor(ctx, c);
-        CGContextFillRect(ctx, CGRectMake(cx, bounds.size.height - ly - sw - 1.0, sw, sw));
-        CGColorRelease(c);
-        NSString *nm = compact
-            ? [NSString stringWithUTF8String:kWarriorCN[owner]]
-            : [NSString stringWithFormat:@"%s %@",
-               _programs[i].name,
-               [NSString stringWithUTF8String:kWarriorCN[owner]]];
-        cwText(nm, cx + sw + 3.0, ly, bounds, fs,
-               cwWarriorNS(owner, 0.94), NO);
-        cx += compact ? 50.0 : 92.0;
-    }
-
-    if (compact) {
-        cwText(@"图例 LEGEND  ● 进程 PROC  ▣ DAT 炸弹 BOMB  亮=新 NEW",
-               x + 4.0, ly + 19.0, bounds, 9.5,
-               cwNS(0.58, 0.74, 0.68, 0.90), NO);
-    } else {
-        cwText(@"● 进程 PROC   ▣ DAT 炸弹 BOMB   ■ 起点 START   亮→暗 新→旧 NEW→OLD",
-               cx + 4.0, ly, bounds, fs,
-               cwNS(0.58, 0.74, 0.68, 0.90), NO);
-    }
 }
 
 /* ---------- bilingual visual legend ---------- */
@@ -883,55 +771,16 @@ static const char *cwOpHint(CWOpcode op)
 - (void)drawRect:(NSRect)dirtyRect
 {
     NSRect bounds = [self bounds];
-    NSRect vis = [self visibleRect];
-    BOOL clipped = (vis.size.width >= 200.0 && vis.size.height >= 200.0 &&
-                    (vis.size.width < bounds.size.width - 2.0 ||
-                     vis.size.height < bounds.size.height - 2.0));
-    static NSSize cwLastLogged = { 0, 0 };
-    if (!NSEqualSizes(bounds.size, cwLastLogged)) {
-        cwLastLogged = bounds.size;
-        NSWindow *win = [self window];
-        NSView *sup = [self superview];
-        NSScreen *scr = [NSScreen mainScreen];
-        NSString *line = [NSString stringWithFormat:
-            @"bounds=%.0fx%.0f frame=%.0fx%.0f@%.0f,%.0f preview=%d "
-            @"window=%.0fx%.0f@%.0f,%.0f scale=%.2f "
-            @"superview=%.0fx%.0f visible=%.0fx%.0f@%.0f,%.0f clipped=%d screen=%.0fx%.0f\n",
-            bounds.size.width, bounds.size.height,
-            self.frame.size.width, self.frame.size.height,
-            self.frame.origin.x, self.frame.origin.y, (int)[self isPreview],
-            win.frame.size.width, win.frame.size.height,
-            win.frame.origin.x, win.frame.origin.y, [win backingScaleFactor],
-            sup.bounds.size.width, sup.bounds.size.height,
-            vis.size.width, vis.size.height, vis.origin.x, vis.origin.y,
-            (int)clipped, scr.frame.size.width, scr.frame.size.height];
-        [line writeToFile:@"/tmp/corewar-saver-diag.txt" atomically:YES
-                 encoding:NSUTF8StringEncoding error:nil];
-    }
     double now = [NSDate timeIntervalSinceReferenceDate];
-
-    CGContextRef ctx = [[NSGraphicsContext currentContext] CGContext];
-    if (!ctx) return;
-
-    /* Full-bleed backing before any visible-region correction */
-    CGColorRef glass = cwCG(0.006, 0.013, 0.015, 1.0);
-    CGContextSetFillColorWithColor(ctx, glass);
-    CGContextFillRect(ctx, bounds);
-    CGColorRelease(glass);
-
-    /* Some screen saver hosts size the view larger than the visible window.
-       Lay out inside visibleRect so all HUD elements remain on screen. */
-    if (clipped) {
-        CGContextSaveGState(ctx);
-        CGContextTranslateCTM(ctx, -vis.origin.x, -vis.origin.y);
-        bounds = vis;
-    }
 
     /* Background: warm charcoal CRT glass */
     NSColor *c0 = cwNS(0.020, 0.036, 0.036, 1.0);
     NSColor *c1 = cwNS(0.004, 0.009, 0.011, 1.0);
     NSGradient *grad = [[NSGradient alloc] initWithStartingColor:c0 endingColor:c1];
     [grad drawInRect:bounds angle:90.0];
+
+    CGContextRef ctx = [[NSGraphicsContext currentContext] CGContext];
+    if (!ctx) return;
 
     /* Fine technical grid in background */
     CGColorRef micro = cwCG(0.14, 0.34, 0.32, 0.06);
@@ -947,29 +796,54 @@ static const char *cwOpHint(CWOpcode op)
     CGContextStrokePath(ctx);
     CGColorRelease(micro);
 
-    /* Minimal layout: full-width core arena + one slow instruction readout. */
-    BOOL compact = (bounds.size.width < 700.0 || bounds.size.height < 560.0);
-    CGFloat pad = compact ? 12.0 : 24.0;
-    CGFloat topHUD = compact ? 34.0 : 62.0;
-    CGFloat dockH = compact ? 104.0 : 134.0;
-    CGFloat legendH = compact ? 38.0 : 24.0;
-    CGFloat dockGap = compact ? 6.0 : 8.0;
-    CGFloat bottomZone = pad + legendH + dockGap + dockH + 10.0;
-    CGFloat ox = 0.0, oy = 0.0, cell = 0.0;
-    CGFloat gridW = 0.0, gridH = 0.0, gridYTop = 0.0;
+    /* Responsive layout: wide screens get arena + full-height telemetry column;
+       narrow / System Settings preview gets arena on top + 2x2 compact cards. */
+    BOOL wide = (bounds.size.width >= 980.0 &&
+                 bounds.size.width / MAX(1.0, bounds.size.height) >= 1.15);
+    CGFloat pad = wide ? 20.0 : 12.0;
+    CGFloat topHUD = wide ? 62.0 : 28.0;
+    CGFloat bottomBar = wide ? 70.0 : 92.0;
+    CGFloat colGap = wide ? 24.0 : 10.0;
+    CGFloat sideW = 0.0, sx = 0.0, ox = 0.0, oy = 0.0, cell = 0.0;
+    CGFloat arenaW = 0.0, arenaH = 0.0, gridW = 0.0, gridH = 0.0, gridYTop = 0.0;
+    CGFloat compactTop = 0.0, compactAvailH = 0.0, compactColW = 0.0, compactRowH = 0.0;
 
-    CGFloat availW = MAX(80.0, bounds.size.width - 2.0 * pad);
-    CGFloat availH = MAX(80.0, bounds.size.height - topHUD - bottomZone);
-    cell = MIN((availW - 16.0) / kCols, (availH - 16.0) / kRows);
-    gridW = cell * kCols;
-    gridH = cell * kRows;
-    ox = pad + MAX(0.0, (availW - gridW) * 0.5);
-    oy = bottomZone + MAX(0.0, (availH - gridH) * 0.5);
-    gridYTop = bounds.size.height - (oy + gridH);
+    if (wide) {
+        CGFloat rightMargin = 16.0;
+        arenaH = bounds.size.height - topHUD - bottomBar;
+        /* Derive the telemetry column width from the grid aspect ratio so the
+           100x80 arena fills the entire left column (top to bottom, edge to
+           edge) instead of leaving empty bands below or beside the grid. */
+        CGFloat idealArenaW = arenaH * ((CGFloat)kCols / (CGFloat)kRows);
+        sideW = cw_clamp(bounds.size.width - pad - colGap - rightMargin - idealArenaW,
+                         300.0, 700.0);
+        arenaW = bounds.size.width - sideW - pad - rightMargin - colGap;
+        cell = MIN((arenaW - 4.0) / kCols, (arenaH - 4.0) / kRows);
+        gridW = cell * kCols;
+        gridH = cell * kRows;
+        ox = pad + (arenaW - gridW) * 0.5;
+        oy = bottomBar + (arenaH - gridH) * 0.5;
+        gridYTop = bounds.size.height - (oy + gridH);
+        sx = ox + gridW + colGap;
+        sideW = MAX(0.0, bounds.size.width - sx - rightMargin);
+    } else {
+        CGFloat availW = bounds.size.width - 2 * pad;
+        CGFloat availH = MAX(160.0, (bounds.size.height - topHUD - bottomBar) * 0.48);
+        cell = MIN((availW - 8.0) / kCols, (availH - 8.0) / kRows);
+        gridW = cell * kCols;
+        gridH = cell * kRows;
+        ox = pad + MAX(0.0, (availW - gridW) * 0.5);
+        gridYTop = topHUD + MAX(0.0, (availH - gridH) * 0.5);
+        oy = bounds.size.height - gridYTop - gridH;
+        compactTop = gridYTop + gridH + colGap;
+        compactAvailH = MAX(120.0, bounds.size.height - compactTop - pad - bottomBar - colGap);
+        compactRowH = (compactAvailH - colGap) * 0.5;
+        compactColW = (bounds.size.width - 2 * pad - colGap) * 0.5;
+    }
     CGFloat drawSize = MAX(1.0, cell - 1.0);
 
     /* Top HUD */
-    if (!compact) {
+    if (wide) {
         cwText(@"CORE WAR  //  MARS ARENA  ·  磁芯大战", pad, 12, bounds, 20.0,
                cwNS(0.62, 0.90, 0.82, 0.98), YES);
         cwText([NSString stringWithFormat:@"ICWS'94  ·  8000 格环形核心 / RING  ·  磷光 CRT  ·  %@",
@@ -980,11 +854,11 @@ static const char *cwOpHint(CWOpcode op)
         NSColor *statusCol = holding ? cwNS(0.96, 0.72, 0.32, 0.98)
                                      : cwNS(0.42, 0.90, 0.56, 0.98);
         NSString *status = holding ? @"❚❚ 讲解暂停 / ANALYSIS HOLD" : @"● 实时运行 / SIMULATION LIVE";
-        cwText(status, bounds.size.width - pad - 320, 14, bounds, 13.5, statusCol, YES);
+        cwText(status, sx - 300, 16, bounds, 13.5, statusCol, YES);
 
         NSString *stat = [NSString stringWithFormat:@"周期 CYC %06u  回合 RD %04u  %u 周期/秒",
                           _mars.cycle, _mars.round, (unsigned)_speed];
-        cwText(stat, bounds.size.width - pad - 320, 40, bounds, 11.0,
+        cwText(stat, sx - 300, 40, bounds, 10.5,
                cwNS(0.55, 0.70, 0.66, 0.88), NO);
     } else {
         cwText(@"CORE WAR // 磁芯大战", pad, 5, bounds, 12.5,
@@ -1156,23 +1030,79 @@ static const char *cwOpHint(CWOpcode op)
     CGGradientRelease(vig);
     CGColorSpaceRelease(cspace);
 
-    /* Slow single-instruction readout + bilingual legend */
-    CGFloat legendY = bounds.size.height - pad - legendH;
-    CGFloat dockY = legendY - dockGap - dockH;
-    [self drawInstructionDock:ctx bounds:bounds x:pad yTop:dockY
-                            w:bounds.size.width - 2.0 * pad h:dockH
-                       compact:compact];
-    [self drawMiniLegend:ctx bounds:bounds x:pad yTop:legendY
-                       w:bounds.size.width - 2.0 * pad
-                  compact:compact];
+    /* Telemetry: full-height right column (wide) or 2x2 compact grid (narrow) */
+    if (wide && sideW > 0) {
+        CGFloat gap = 10.0;
+        CGFloat avail = bounds.size.height - bottomBar - 12.0 - 3.0 * gap;
+        CGFloat ringH = cw_clamp(avail * 0.20, 140.0, 178.0);
+        CGFloat warH = 34.0 + _programCount * 34.0;
+        CGFloat minRest = 240.0;
+        if (ringH + warH + minRest > avail) {
+            CGFloat rh = MAX(20.0, (avail - ringH - minRest - 34.0) / (CGFloat)_programCount);
+            warH = 34.0 + _programCount * rh;
+        }
+        CGFloat rem = MAX(0.0, avail - ringH - warH);
+        CGFloat traceH = cw_clamp(rem * 0.42, 100.0, MAX(100.0, rem - 100.0));
+        CGFloat eventH = MAX(0.0, rem - traceH);
+        CGFloat sy = 12.0;
+        [self drawRingPanel:ctx bounds:bounds x:sx yTop:sy w:sideW h:ringH compact:NO];
+        sy += ringH + gap;
+        [self drawWarriorPanel:ctx bounds:bounds x:sx yTop:sy w:sideW h:warH compact:NO];
+        sy += warH + gap;
+        [self drawTracePanel:ctx bounds:bounds x:sx yTop:sy w:sideW h:traceH compact:NO];
+        sy += traceH + gap;
+        if (eventH >= 60.0)
+            [self drawEventPanel:ctx bounds:bounds x:sx yTop:sy w:sideW h:eventH compact:NO];
+    } else if (!wide) {
+        CGFloat x0 = pad;
+        CGFloat x1 = pad + compactColW + colGap;
+        CGFloat y0 = compactTop;
+        CGFloat y1 = compactTop + compactRowH + colGap;
+        [self drawRingPanel:ctx bounds:bounds x:x0 yTop:y0 w:compactColW h:compactRowH compact:YES];
+        [self drawWarriorPanel:ctx bounds:bounds x:x1 yTop:y0 w:compactColW h:compactRowH compact:YES];
+        [self drawTracePanel:ctx bounds:bounds x:x0 yTop:y1 w:compactColW h:compactRowH compact:YES];
+        [self drawEventPanel:ctx bounds:bounds x:x1 yTop:y1 w:compactColW h:compactRowH compact:YES];
+    }
+
+    /* Bilingual visual legend above the bottom principle / counters bar */
+    [self drawLegendBar:ctx bounds:bounds x:pad
+                  yTop:bounds.size.height - (wide ? 64.0 : 86.0)
+                      w:bounds.size.width - 2.0 * pad
+                 compact:!wide];
+
+    /* Bottom principle / counters bar */
+    {
+        const CWPrinciple *pr = &kPrinciples[_principleIndex];
+        if (wide) {
+            NSString *bar = [NSString stringWithFormat:@"原理 PRINCIPLE %02d/%02d  %s   ·   %@",
+                             _principleIndex + 1, kNumPrinciples, pr->code,
+                             [NSString stringWithUTF8String:pr->line1]];
+            cwText(bar, pad, bounds.size.height - 24, bounds, 11.5,
+                   cwNS(0.52, 0.82, 0.74, 0.92), NO);
+            NSString *cnt = [NSString stringWithFormat:@"写入 WR %u   投弹 BOMB %u   击杀 KILL %u   分裂 SPL %u",
+                             _mars.total_writes, _mars.total_bombs,
+                             _mars.total_kills, _mars.total_splits];
+            cwText(cnt, sx - 430, bounds.size.height - 24, bounds, 11.5,
+                   cwNS(0.48, 0.64, 0.58, 0.85), NO);
+        } else {
+            NSString *bar = [NSString stringWithFormat:@"原理 %02d/%02d  %@",
+                             _principleIndex + 1, kNumPrinciples,
+                             [NSString stringWithUTF8String:pr->code]];
+            cwText(bar, pad, bounds.size.height - 23, bounds, 10.5,
+                   cwNS(0.52, 0.82, 0.74, 0.92), NO);
+            NSString *cnt = [NSString stringWithFormat:@"写入 WR %u  击杀 KILL %u",
+                             _mars.total_writes, _mars.total_kills];
+            cwText(cnt, bounds.size.width - pad - 140, bounds.size.height - 23, bounds, 10.5,
+                   cwNS(0.48, 0.64, 0.58, 0.85), NO);
+        }
+    }
 
     /* Analysis hold overlay */
     if (_phase != CWPhaseLive) {
         [self drawHoldOverlay:ctx bounds:bounds
                          grid:CGRectMake(ox, bounds.size.height - oy - gridH, gridW, gridH)
-                          now:now compact:compact];
+                          now:now compact:!wide];
     }
-    if (clipped) CGContextRestoreGState(ctx);
 }
 
 /* ---------- configuration sheet ---------- */

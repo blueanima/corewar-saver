@@ -26,9 +26,8 @@ Requirements:
   macOS with Xcode Command Line Tools (clang, ScreenSaver.framework)
 
 Then enable in: System Settings -> Wallpaper -> Screen Saver -> Core War
-Defaults: 4 cycles/s, phosphor decay 1800, 18s run / 5.5s analysis hold,
-CRT scanlines + vignette, full-width arena with a single bilingual instruction
-readout refreshed every 2 seconds.
+Defaults: 6 cycles/s, phosphor decay 1800, 18s run / 5.5s analysis hold,
+CRT scanlines + vignette, enlarged execution trace and telemetry fonts.
 Configuration: click Options to choose warrior set, speed (2-240 cycles/s),
 phosphor decay, automatic analysis pauses. Press Space to pause / resume.
 EOF
