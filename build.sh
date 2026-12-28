@@ -1,0 +1,127 @@
+#!/bin/bash
+# Build, install and preview the Core War macOS screensaver.
+# Usage: ./build.sh [--help | --install | --verify | --render | --clean]
+
+set -euo pipefail
+ROOT="$(cd "$(dirname "$0")" && pwd)"
+SRC="$ROOT/src"
+BUILD="$ROOT/build"
+BUNDLE="$BUILD/CoreWar.saver"
+
+help() {
+cat <<'EOF'
+Core War macOS screensaver builder
+
+Usage:
+  ./build.sh              Build CoreWar.saver into build/
+  ./build.sh --install    Build and install into ~/Library/Screen Savers/
+  ./build.sh --render     Render wide (1440x900) and narrow (420x800) previews
+                          and generate thumbnail.png / thumbnail@2x.png / icon.icns
+  ./build.sh --run        Build and launch live preview (pass --fullscreen / --seconds N)
+  ./build.sh --verify     Load installed .saver and verify principal class
+  ./build.sh --clean      Remove build artifacts
+  ./build.sh --help       Show this help
+
+Requirements:
+  macOS with Xcode Command Line Tools (clang, ScreenSaver.framework)
+
+Then enable in: System Settings -> Wallpaper -> Screen Saver -> Core War
+Defaults: 12 cycles/s, phosphor decay 1800, 18s run / 5.5s analysis hold,
+CRT scanlines + vignette, enlarged execution trace and telemetry fonts.
+Configuration: click Options to choose warrior set, speed (4-240 cycles/s),
+phosphor decay, automatic analysis pauses. Press Space to pause / resume.
+EOF
+}
+
+clean() { rm -rf "$BUILD"; }
+
+build() {
+    mkdir -p "$BUNDLE/Contents/MacOS" "$BUNDLE/Contents/Resources"
+    clang -std=gnu11 -O2 -Wall -Wextra \
+        -fobjc-arc -fmodules -bundle \
+        -arch arm64 \
+        -isysroot "$(xcrun --show-sdk-path)" \
+        -framework Cocoa -framework ScreenSaver -framework CoreGraphics \
+        "$SRC/mars.c" "$SRC/CoreWarView.m" \
+        -o "$BUNDLE/Contents/MacOS/Core War"
+    cp "$SRC/Info.plist" "$BUNDLE/Contents/Info.plist"
+    codesign --force --deep -s - "$BUNDLE" >/dev/null 2>&1 || true
+    echo "Built: $BUNDLE"
+}
+
+render_preview_only() {
+    clang -std=gnu11 -O2 -fobjc-arc -fmodules \
+        -isysroot "$(xcrun --show-sdk-path)" \
+        -framework Cocoa -framework ScreenSaver -framework CoreGraphics \
+        "$SRC/mars.c" "$SRC/CoreWarView.m" "$SRC/render_test.m" \
+        -o "$BUILD/render_test"
+    "$BUILD/render_test" "$BUILD"
+}
+
+# System Settings uses Contents/Resources/thumbnail.png as the screensaver
+# cover image; without it macOS 26/27 shows a default blue spiral. Also build
+# an .icns so Finder shows the same artwork for the .saver file.
+make_assets() {
+    if [ ! -f "$BUILD/preview.png" ]; then
+        render_preview_only
+    fi
+    local res="$BUNDLE/Contents/Resources"
+    local tmp="$BUILD/.thumb-tmp.png"
+    mkdir -p "$res"
+
+    sips --resampleWidth 534 "$BUILD/preview.png" --out "$tmp" >/dev/null
+    sips -c 324 534 "$tmp" --out "$res/thumbnail@2x.png" >/dev/null
+    sips --resampleWidth 267 "$res/thumbnail@2x.png" --out "$res/thumbnail.png" >/dev/null
+
+    local iconset="$BUILD/icon.iconset"
+    rm -rf "$iconset"
+    mkdir -p "$iconset"
+    sips --resampleWidth 1024 "$BUILD/preview.png" --out "$tmp" >/dev/null
+    sips -p 1024 1024 --padColor 0C1012 "$tmp" --out "$BUILD/icon-src.png" >/dev/null 2>&1
+    local s d
+    for s in 16 32 128 256 512; do
+        d=$((s * 2))
+        sips -z "$s" "$s" "$BUILD/icon-src.png" --out "$iconset/icon_${s}x${s}.png" >/dev/null
+        sips -z "$d" "$d" "$BUILD/icon-src.png" --out "$iconset/icon_${s}x${s}@2x.png" >/dev/null
+    done
+    iconutil -c icns "$iconset" -o "$res/icon.icns"
+    rm -f "$tmp"
+    codesign --force --deep -s - "$BUNDLE" >/dev/null 2>&1 || true
+    echo "Assets: thumbnail.png, thumbnail@2x.png, icon.icns"
+}
+
+render() {
+    build
+    render_preview_only
+    make_assets
+}
+
+verify() {
+    clang -std=gnu11 -O2 -fobjc-arc -fmodules \
+        -isysroot "$(xcrun --show-sdk-path)" \
+        -framework Cocoa -framework ScreenSaver \
+        "$SRC/verify.m" -o "$BUILD/verify"
+    "$BUILD/verify" "$HOME/Library/Screen Savers/CoreWar.saver"
+}
+
+run_preview() {
+    build
+    clang -std=gnu11 -O2 -Wall -Wextra -fobjc-arc -fmodules \
+        -isysroot "$(xcrun --show-sdk-path)" \
+        -framework Cocoa -framework ScreenSaver -framework CoreGraphics \
+        "$SRC/mars.c" "$SRC/CoreWarView.m" "$SRC/live_preview.m" \
+        -o "$BUILD/live_preview"
+    shift || true
+    "$BUILD/live_preview" "$@"
+}
+
+case "${1:-}" in
+    --help|-h) help ;;
+    --verify)  verify ;;
+    --clean)   clean ;;
+    --install) build; make_assets; mkdir -p "$HOME/Library/Screen Savers"; rm -rf "$HOME/Library/Screen Savers/CoreWar.saver"; cp -R "$BUNDLE" "$HOME/Library/Screen Savers/CoreWar.saver"; codesign --force --deep -s - "$HOME/Library/Screen Savers/CoreWar.saver" >/dev/null 2>&1 || true; echo "Installed: $HOME/Library/Screen Savers/CoreWar.saver" ;;
+    --render)  render ;;
+    --run)     run_preview "$@" ;;
+    "")        build ;;
+    *)         echo "Unknown option: $1" >&2; help; exit 2 ;;
+esac

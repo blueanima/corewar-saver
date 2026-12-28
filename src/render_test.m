@@ -1,0 +1,65 @@
+#import <AppKit/AppKit.h>
+#import "CoreWarView.h"
+
+static void cwSavePNG(NSView *view, NSString *outPath)
+{
+    NSRect frame = [view bounds];
+    NSBitmapImageRep *rep = [[NSBitmapImageRep alloc]
+        initWithBitmapDataPlanes:NULL
+                      pixelsWide:(NSInteger)frame.size.width
+                      pixelsHigh:(NSInteger)frame.size.height
+                   bitsPerSample:8
+                 samplesPerPixel:4
+                        hasAlpha:YES
+                        isPlanar:NO
+                  colorSpaceName:NSDeviceRGBColorSpace
+                     bytesPerRow:0
+                    bitsPerPixel:0];
+    [NSGraphicsContext saveGraphicsState];
+    [NSGraphicsContext setCurrentContext:[NSGraphicsContext graphicsContextWithBitmapImageRep:rep]];
+    [view drawRect:frame];
+    [NSGraphicsContext restoreGraphicsState];
+
+    NSData *png = [rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
+    [png writeToFile:outPath atomically:YES];
+    printf("wrote %s (%lu bytes, %.0fx%.0f)\n", [outPath UTF8String],
+           (unsigned long)[png length], frame.size.width, frame.size.height);
+}
+
+int main(int argc, char **argv)
+{
+    @autoreleasepool {
+        [NSApplication sharedApplication];
+        NSString *dir = argc > 1 ? [NSString stringWithUTF8String:argv[1]]
+                                 : @"/Users/ra/WorkBuddy/2026-12-13-16-28-52/corewar-saver/build";
+        NSRect frame = NSMakeRect(0, 0, 1440, 900);
+        CoreWarView *view = [[CoreWarView alloc] initWithFrame:frame isPreview:NO];
+        NSWindow *win = [[NSWindow alloc] initWithContentRect:frame
+                                                   styleMask:NSWindowStyleMaskBorderless
+                                                     backing:NSBackingStoreBuffered
+                                                       defer:YES];
+        [win setContentView:view];
+
+        for (int i = 0; i < 2000; i++) [view animateOneFrame];
+        cwSavePNG(view, [dir stringByAppendingPathComponent:@"preview.png"]);
+
+        [view setValue:@(CWPhaseAutoHold) forKey:@"_phase"];
+        [view setValue:@([NSDate timeIntervalSinceReferenceDate] + 2.4)
+                forKey:@"_phaseUntil"];
+        [view setValue:@(2) forKey:@"_principleIndex"];
+        cwSavePNG(view, [dir stringByAppendingPathComponent:@"preview-hold.png"]);
+
+        /* Simulate the narrow System Settings preview pane. */
+        [view setValue:@(CWPhaseLive) forKey:@"_phase"];
+        [view setFrame:NSMakeRect(0, 0, 420, 800)];
+        for (int i = 0; i < 600; i++) [view animateOneFrame];
+        cwSavePNG(view, [dir stringByAppendingPathComponent:@"preview-compact.png"]);
+
+        [view setValue:@(CWPhaseAutoHold) forKey:@"_phase"];
+        [view setValue:@([NSDate timeIntervalSinceReferenceDate] + 2.4)
+                forKey:@"_phaseUntil"];
+        [view setValue:@(2) forKey:@"_principleIndex"];
+        cwSavePNG(view, [dir stringByAppendingPathComponent:@"preview-compact-hold.png"]);
+    }
+    return 0;
+}
