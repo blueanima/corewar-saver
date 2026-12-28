@@ -891,6 +891,9 @@ static int cwDrawWrapped(NSString *s, CGFloat x, CGFloat yTop, CGFloat w,
     if (_currentValid) list[total++] = _current;
     int shown = MIN(nLines, total);
     int start = total - shown;
+    /* Stretch row spacing when few folded steps exist so the panel stays
+       balanced on full-screen displays. */
+    CGFloat rowH = shown > 0 ? MIN(34.0, (h - 52.0) / (CGFloat)shown) : lineH;
 
     if (shown <= 0) {
         cwText(@"等待执行 / AWAITING CYCLE", x + 12, yTop + 36, bounds, 10.5,
@@ -900,7 +903,7 @@ static int cwDrawWrapped(NSString *s, CGFloat x, CGFloat yTop, CGFloat w,
 
     for (int i = 0; i < shown; i++) {
         CWStepDigest *d = &list[start + i];
-        CGFloat ry = yTop + 28 + i * lineH;
+        CGFloat ry = yTop + 28 + i * rowH;
         BOOL isLatest = (i == shown - 1);
         int ow = (d->warrior >= 0 && d->warrior < _programCount) ? d->warrior : 0;
 
@@ -909,8 +912,8 @@ static int cwDrawWrapped(NSString *s, CGFloat x, CGFloat yTop, CGFloat w,
                                  kWarriorRGB[ow][2], 0.18);
             CGContextSetFillColorWithColor(ctx, hl);
             CGContextFillRect(ctx, CGRectMake(x + 6,
-                                              bounds.size.height - ry - (lineH - 2),
-                                              w - 12, lineH - 2));
+                                              bounds.size.height - ry - (rowH - 2),
+                                              w - 12, rowH - 2));
             CGColorRelease(hl);
         }
 
@@ -938,6 +941,23 @@ static int cwDrawWrapped(NSString *s, CGFloat x, CGFloat yTop, CGFloat w,
            [NSString stringWithUTF8String:cn], [NSString stringWithUTF8String:en]];
     cwText(last, x + (compact ? 8 : 10), yTop + h - 23, bounds, compact ? 10.5 : 11.5,
            cwNS(0.46, 0.86, 0.74, 0.92), NO);
+
+    if (!compact && h >= 180.0) {
+        CGColorRef sep = cwCG(0.24, 0.52, 0.44, 0.35);
+        CGContextSetFillColorWithColor(ctx, sep);
+        CGContextFillRect(ctx, CGRectMake(x + 10, bounds.size.height - (yTop + h - 48.0),
+                                          w - 20, 1.0));
+        CGColorRelease(sep);
+        int folds = _digestCount + (_currentValid ? 1 : 0);
+        double ratio = _foldedSteps > 0
+            ? (1.0 - (double)folds / (double)_foldedSteps) * 100.0 : 0.0;
+        if (ratio < 0.0) ratio = 0.0;
+        NSString *stat = [NSString stringWithFormat:
+            @"折叠 FOLD  %u 周期 → %d 条摘要  ·  压缩 %.0f%%",
+            _foldedSteps, folds, ratio];
+        cwText(stat, x + 10, yTop + h - 44, bounds, 11.0,
+               cwNS(0.52, 0.72, 0.66, 0.90), NO);
+    }
 }
 
 - (void)drawEventPanel:(CGContextRef)ctx bounds:(NSRect)bounds
@@ -948,12 +968,14 @@ static int cwDrawWrapped(NSString *s, CGFloat x, CGFloat yTop, CGFloat w,
             compact ? @"KEY EVENTS / 关键事件"
                     : @"KEY EVENTS & COMMENTARY / 关键事件与解说");
 
-    /* Upper half: key events only (ordinary writes are folded into STEP DIGEST). */
-    CGFloat evH = (h - 36.0) * (compact ? 0.33 : 0.44);
+    /* Key events only (ordinary writes are folded into STEP DIGEST).
+       Size this block to the actual number of events so the commentary card
+       fills the rest of the panel even on a large full-screen display. */
     CGFloat lineH = compact ? 20.0 : 21.0;
-    int maxLines = (int)((evH - 6.0) / lineH);
-    if (maxLines < 2) maxLines = 2;
-    if (maxLines > (compact ? 5 : 8)) maxLines = compact ? 5 : 8;
+    CGFloat evCap = (h - 36.0) * (compact ? 0.34 : 0.36);
+    int maxLines = (int)((evCap - 4.0) / lineH);
+    if (maxLines < 1) maxLines = 1;
+    if (maxLines > (compact ? 3 : 8)) maxLines = compact ? 3 : 8;
 
     CWEvent picked[16];
     int np = 0;
@@ -962,6 +984,7 @@ static int cwDrawWrapped(NSString *s, CGFloat x, CGFloat yTop, CGFloat w,
         if (e.kind == CW_EV_WRITE) continue;
         picked[np++] = e;
     }
+    CGFloat evH = MAX(22.0, np * lineH + 4.0);
     for (int i = 0; i < np; i++) {
         CWEvent e = picked[i];
         CGFloat ry = yTop + 28 + i * lineH;
@@ -1033,6 +1056,28 @@ static int cwDrawWrapped(NSString *s, CGFloat x, CGFloat yTop, CGFloat w,
                   textY + (compact ? 26 : 36), w - 28,
                   bounds, compact ? 9.5 : 10.5,
                   cwNS(0.60, 0.78, 0.86, 0.92), 2);
+
+    /* On tall panels, anchor the trigger instruction and running totals at
+       the bottom of the card so no dead space remains. */
+    if (!compact && ch >= 150.0) {
+        CGColorRef sep = cwCG(0.24, 0.52, 0.44, 0.35);
+        CGContextSetFillColorWithColor(ctx, sep);
+        CGContextFillRect(ctx, CGRectMake(x + 14, bounds.size.height - (cy + ch - 48.0),
+                                          w - 28, 1.0));
+        CGColorRelease(sep);
+        if (_keyCardValid) {
+            NSString *trig = [NSString stringWithFormat:@"触发指令 TRIGGER  0x%04X  %s",
+                              _keyCard.addr, _keyCard.text];
+            cwText(trig, x + 14, cy + ch - 40, bounds, 11.0,
+                   cwNS(0.74, 0.90, 0.84, 0.92), NO);
+        }
+        NSString *tot = [NSString stringWithFormat:
+            @"累计 TOTAL  写入 WR %u · 投弹 BOMB %u · 击杀 KILL %u · 分裂 SPL %u",
+            _mars.total_writes, _mars.total_bombs,
+            _mars.total_kills, _mars.total_splits];
+        cwText(tot, x + 14, cy + ch - 22, bounds, 10.0,
+               cwNS(0.50, 0.68, 0.62, 0.86), NO);
+    }
 }
 
 /* ---------- main draw ---------- */
