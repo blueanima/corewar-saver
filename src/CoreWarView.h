@@ -30,6 +30,10 @@ enum {
     int _principleIndex;
     double _scanPhase;      /* 0..1 sweeping scanline */
     int _cellOwnerCount[CW_MAX_WARRIORS];
+
+    /* Slow-paced single instruction readout */
+    CWTraceLine _shown;
+    double _shownAt;
 }
 - (IBAction)doneSheet:(id)sender;
 - (IBAction)restartBattle:(id)sender;

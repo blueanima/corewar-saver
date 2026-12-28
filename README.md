@@ -1,8 +1,8 @@
 # 磁芯大战屏幕保护 / Core War Screensaver
 
-桌面一闲，8000 格环形内存里六支 Redcode 战士互相覆写、投弹、分裂，直到只剩一个存活。macOS 原生 `.saver`，中英双语，带逐条指令追踪与自动暂停讲解。
+桌面一闲，8000 格环形内存里六支 Redcode 战士互相覆写、投弹、分裂，直到只剩一个存活。macOS 原生 `.saver`，中英双语，极简全屏战场 + 每 2 秒更新一条的大字指令解读，带自动暂停讲解。
 
-Idle the desktop into an 8000-cell circular MARS arena where six Redcode warriors overwrite, bomb, and split until one survives. Native macOS `.saver`, bilingual UI, live instruction trace, and auto-pause principle walkthrough.
+Idle the desktop into an 8000-cell circular MARS arena where six Redcode warriors overwrite, bomb, and split until one survives. Native macOS `.saver`, bilingual UI, minimal full-width arena with a large single-instruction readout refreshed every 2 seconds, plus auto-pause principle walkthrough.
 
 **[下载最新版 / Download latest](https://github.com/blueanima/corewar-saver/releases/latest)**
 ·
@@ -27,9 +27,9 @@ macOS 12+ / Apple Silicon (arm64). Zero third-party dependencies — self-contai
 
 ## 截图 / Screenshots
 
-宽屏运行态：左侧核心战场，右侧环形拓扑 / 战士状态 / 指令追踪 / 内存事件，底部为中英双语图例（战士颜色、进程白点、DAT 炸弹红闪、亮度衰减、起点方块）。
+宽屏运行态：核心战场居中占满，底部一条中英双语指令解读卡（战士色块、周期、地址、Redcode 反汇编、指令含义），最下方一行图例（战士颜色、进程白点、DAT 炸弹红闪、亮度衰减、起点方块）。
 
-Wide live view: core arena on the left, ring topology / warrior telemetry / execution trace / event stream on the right, with a bilingual legend along the bottom (warrior colours, white process pointer, red DAT bomb flash, brightness decay, start square).
+Wide live view: full-width core arena, one bilingual instruction readout below (warrior swatch, cycle, address, Redcode disassembly, plain-language meaning), and a compact legend line for warrior colours, white process pointer, red DAT bomb flash, brightness decay, and start square.
 
 ![宽屏运行 / Wide live](docs/screenshots/wide-live.png)
 
@@ -39,9 +39,9 @@ Analysis hold: freezes after each run to explain six Core War principles in Chin
 
 ![宽屏讲解 / Wide analysis hold](docs/screenshots/wide-hold.png)
 
-系统设置预览窗（窄屏）自动重排为上方战场 + 下方 2×2 卡片，不挤压、不留大片空白。
+系统设置预览窗（窄屏）自动缩小字号、把图例折成两行，保持战场与解读卡完整可见。
 
-Narrow System Settings preview pane reflows to arena on top plus a 2×2 card grid below — no cramped columns or empty gaps.
+Narrow System Settings preview pane scales down type, folds the legend into two lines, and keeps both the arena and the readout fully visible.
 
 ![紧凑预览运行 / Compact live](docs/screenshots/compact-live.png)
 
@@ -61,16 +61,16 @@ System Settings cover thumbnail, captured from a real running frame.
 - **DAT 即炸弹 / DAT as bomb**：把 `DAT` 写进别人代码就是投弹，红色闪点为落点；执行到 `DAT` 的进程立即终止。
 - **扫描与增殖 / Scan & split**：`CMP` 扫描目标，`SPL` 指数扩张；战士全部进程消亡即出局，最后存活者胜出。
 - **六个经典战士 / Six classic warriors**：`imp` 小鬼、`dwarf` 矮人、`paper` 纸片、`stone` 石头、`scanner` 扫描器、`vampire` 吸血鬼；三组预设可切换。
-- **逐条指令追踪 / Real execution trace**：TRACE 显示实际执行过的周期、战士、地址与反汇编，默认 12 周期/秒，看得清每条命令。
+- **慢节奏单条指令解读 / Slow single-instruction readout**：默认 4 周期/秒，底部大字解读卡每 2 秒才切换一条真实执行过的指令，显示周期、战士、地址、反汇编与中英含义，不刷屏。
 - **90 年代 CRT 质感 / 90s CRT phosphor**：P1 绿、琥珀、柔玫瑰配色，扫描线与边缘暗角，运行 18 秒 / 暂停 5.5 秒的讲解节奏可调。
-- **全界面中英双语 / Fully bilingual**：配置弹框、HUD、四个遥测面板、图例、讲解卡片、事件类型与指令提示全部中英对照（Redcode 指令保留原语法）。
+- **全界面中英双语 / Fully bilingual**：配置弹框、HUD、指令解读卡、图例、讲解卡片与指令提示全部中英对照（Redcode 指令保留原语法）。
 
 ## 配置项 / Options
 
 | 项目 / Option | 中文 | English |
 | --- | --- | --- |
 | Warrior set / 战士组合 | 六战士混战 / 复制者对轰炸机 / 经典小鬼对矮人 | All-out melee (6) / Replicator vs bomber (3) / Classic imp vs dwarf (2) |
-| Speed / 速度 | 4–240 周期/秒，默认 12 | 4–240 cycles/s, default 12 |
+| Speed / 速度 | 2–240 周期/秒，默认 4 | 2–240 cycles/s, default 4 |
 | Phosphor decay / 磷光衰减 | 60–6000，默认 1800 | 60–6000, default 1800 |
 | Auto analysis pause / 自动暂停讲解 | 开关，默认开 | Toggle, on by default |
 | Run interval / 运行时长 | 3–30 秒，默认 18 | 3–30 s, default 18 |
