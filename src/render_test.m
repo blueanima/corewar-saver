@@ -26,6 +26,17 @@ static void cwSavePNG(NSView *view, NSString *outPath)
            (unsigned long)[png length], frame.size.width, frame.size.height);
 }
 
+/* Advance the simulation past repeated executions so folded counts and
+   tactical commentary are populated; skip key-point freezes while stepping. */
+static void cwRun(CoreWarView *view, int frames)
+{
+    for (int i = 0; i < frames; i++) {
+        [view animateOneFrame];
+        if ([[view valueForKey:@"_phase"] intValue] != CWPhaseLive)
+            [view setValue:@(CWPhaseLive) forKey:@"_phase"];
+    }
+}
+
 int main(int argc, char **argv)
 {
     @autoreleasepool {
@@ -40,8 +51,13 @@ int main(int argc, char **argv)
                                                        defer:YES];
         [win setContentView:view];
 
-        for (int i = 0; i < 2000; i++) [view animateOneFrame];
+        cwRun(view, 3600);
         cwSavePNG(view, [dir stringByAppendingPathComponent:@"preview.png"]);
+
+        [view setValue:@(CWPhaseKeyHold) forKey:@"_phase"];
+        [view setValue:@([NSDate timeIntervalSinceReferenceDate] + 2.6)
+                forKey:@"_keyUntil"];
+        cwSavePNG(view, [dir stringByAppendingPathComponent:@"preview-key.png"]);
 
         [view setValue:@(CWPhaseAutoHold) forKey:@"_phase"];
         [view setValue:@([NSDate timeIntervalSinceReferenceDate] + 2.4)
@@ -52,7 +68,7 @@ int main(int argc, char **argv)
         /* Simulate the narrow System Settings preview pane. */
         [view setValue:@(CWPhaseLive) forKey:@"_phase"];
         [view setFrame:NSMakeRect(0, 0, 420, 800)];
-        for (int i = 0; i < 600; i++) [view animateOneFrame];
+        cwRun(view, 3600);
         cwSavePNG(view, [dir stringByAppendingPathComponent:@"preview-compact.png"]);
 
         [view setValue:@(CWPhaseAutoHold) forKey:@"_phase"];

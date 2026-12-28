@@ -7,8 +7,8 @@
 #define kMaxWarriors 6
 #define kNumPrinciples 6
 
-#define kSpeedDefault     6.0
-#define kSpeedMin         2.0
+#define kSpeedDefault     4.0
+#define kSpeedMin         1.0
 #define kSpeedMax       240.0
 #define kTrailDefault  1800.0
 #define kTrailMin        60.0
@@ -189,18 +189,115 @@ static const char *cwEventKindName(int kind)
     }
 }
 
-static const char *cwOpHint(CWOpcode op)
+/* What a folded step is actually doing, in plain bilingual language. */
+static void cwStepMeaning(CWOpcode op, int repeats,
+                          const char **cn, const char **en)
 {
-    switch (op) {
-        case CW_MOV: return "COPY / 覆写";
-        case CW_DAT: return "DAT / 终止进程";
-        case CW_SPL: return "SPL / 分裂进程";
-        case CW_ADD: case CW_SUB: case CW_MUL: case CW_DIV: case CW_MOD:
-            return "MUTATE / 改写目标";
-        case CW_CMP: case CW_SNE: case CW_SLT: return "SCAN / 扫描比较";
-        case CW_JMP: case CW_JMZ: case CW_JMN: case CW_DJN: return "BRANCH / 跳转循环";
-        default: return "NOP / 空操作";
+    if (repeats > 1) {
+        *cn = "重复执行同一条指令（已自动合并）";
+        *en = "Repeated the same instruction (folded)";
+        return;
     }
+    switch (op) {
+        case CW_MOV:  *cn = "把指令复制到目标格，覆写内存"; *en = "Copies an instruction into the target cell"; break;
+        case CW_DAT:  *cn = "执行 DAT，进程立即终止";       *en = "Executes DAT — process dies immediately"; break;
+        case CW_SPL:  *cn = "分裂出一个新进程，共享核心";   *en = "Forks a new process into the queue"; break;
+        case CW_ADD: case CW_SUB: case CW_MUL: case CW_DIV: case CW_MOD:
+            *cn = "改写目标格的字段数值";                   *en = "Mutates fields in the target cell"; break;
+        case CW_CMP: case CW_SNE: case CW_SLT:
+            *cn = "比较两块内存，命中则跳转";               *en = "Compares two cells, branches on match"; break;
+        case CW_JMP: case CW_JMZ: case CW_JMN: case CW_DJN:
+            *cn = "跳转到指定地址或循环计数";               *en = "Branches to a target address or loops"; break;
+        default:      *cn = "空操作，消耗一个周期";         *en = "No-op, consumes one cycle"; break;
+    }
+}
+
+/* Tactical key-point explanation shown in the EVENT STREAM panel's lower half. */
+static void cwKeyText(int kind, const char **label,
+                      const char **cn, const char **en)
+{
+    switch (kind) {
+        case 1:
+            *label = "投弹 BOMB";
+            *cn = "把 DAT 写进对手的执行路径，踩中即进程死亡。";
+            *en = "Dropped a DAT bomb into the opponent's code path.";
+            break;
+        case 2:
+            *label = "击杀 KILL";
+            *cn = "进程执行到 DAT，该进程立即出局。";
+            *en = "A process hit DAT and was terminated.";
+            break;
+        case 3:
+            *label = "分裂 SPLIT";
+            *cn = "SPL 复制进程，多个进程轮流抢周期。";
+            *en = "SPL forked a process; both now share the cycle queue.";
+            break;
+        case 4:
+            *label = "扫描命中 SCAN HIT";
+            *cn = "CMP 比较命中目标，跳转进入下一步动作。";
+            *en = "CMP matched a target and branched to the next action.";
+            break;
+        case 5:
+            *label = "本局结束 ROUND END";
+            *cn = "只剩一名存活者，胜场 +1，随后自动开新局。";
+            *en = "One warrior survived, scored a win, next round starts.";
+            break;
+        default:
+            *label = "等待关键点 / AWAITING KEY POINT";
+            *cn = "重复指令自动合并，投弹 / 击杀 / 分裂 / 扫描命中将在此解说。";
+            *en = "Repeats are folded; bombs, kills, splits and scan hits appear here.";
+            break;
+    }
+}
+
+/* Visual-width aware wrap: Latin words stay intact, CJK wraps per character. */
+static int cwDrawWrapped(NSString *s, CGFloat x, CGFloat yTop, CGFloat w,
+                         NSRect bounds, CGFloat fs, NSColor *col, int maxLines)
+{
+    NSMutableArray *toks = [NSMutableArray array];
+    NSMutableString *word = [NSMutableString string];
+    for (NSUInteger i = 0; i < [s length]; i++) {
+        unichar ch = [s characterAtIndex:i];
+        BOOL isWordChar = ((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') ||
+                           (ch >= '0' && ch <= '9') || ch == '-' || ch == '\'' ||
+                           ch == '/' || ch == '.');
+        if (isWordChar) {
+            [word appendFormat:@"%C", ch];
+        } else {
+            if ([word length]) { [toks addObject:word]; word = [NSMutableString string]; }
+            [toks addObject:[NSString stringWithFormat:@"%C", ch]];
+        }
+    }
+    if ([word length]) [toks addObject:word];
+
+    CGFloat used = 0.0, lineY = yTop;
+    int lines = 0;
+    NSMutableString *buf = [NSMutableString string];
+    for (NSString *tok in toks) {
+        CGFloat tw = 0.0;
+        for (NSUInteger i = 0; i < [tok length]; i++) {
+            unichar ch = [tok characterAtIndex:i];
+            tw += (ch < 128) ? (fs * 0.56) : fs;
+        }
+        BOOL isSpace = ([tok length] == 1 && [tok characterAtIndex:0] == ' ');
+        if (used + tw > w && [buf length] > 0) {
+            cwText(buf, x, lineY, bounds, fs, col, NO);
+            lines++;
+            lineY += fs + 4.0;
+            if (lines >= maxLines) return lines;
+            [buf setString:@""];
+            used = 0.0;
+            if (isSpace) continue;
+        }
+        if (isSpace && [buf length] == 0) continue;
+        [buf appendString:tok];
+        used += tw;
+    }
+    if ([buf length] > 0 && lines < maxLines) {
+        cwText(buf, x, lineY, bounds, fs, col, NO);
+        lines++;
+    }
+    return lines;
 }
 
 @implementation CoreWarView
@@ -254,6 +351,7 @@ static const char *cwOpHint(CWOpcode op)
         cw_init(&_mars, (uint64_t)time(NULL));
         _mars.max_cycles = 18000;
         cw_new_round(&_mars, _programs, _programCount);
+        [self resetDigest];
         _roundOver = NO;
         _phase = CWPhaseLive;
         _phaseUntil = [NSDate timeIntervalSinceReferenceDate] + _runInterval;
@@ -287,7 +385,10 @@ static const char *cwOpHint(CWOpcode op)
     unsigned short key = [event keyCode];
     NSString *ch = [event charactersIgnoringModifiers];
     if (key == 49 || [ch isEqualToString:@" "]) {
-        if (_phase == CWPhaseManualHold) {
+        if (_phase == CWPhaseKeyHold) {
+            _phase = CWPhaseLive;
+            _phaseUntil = [NSDate timeIntervalSinceReferenceDate] + _runInterval;
+        } else if (_phase == CWPhaseManualHold) {
             _phase = CWPhaseLive;
             _phaseUntil = [NSDate timeIntervalSinceReferenceDate] + _runInterval;
         } else {
@@ -298,6 +399,57 @@ static const char *cwOpHint(CWOpcode op)
     [super keyDown:event];
 }
 
+- (void)resetDigest
+{
+    _digestCount = 0;
+    _currentValid = NO;
+    _keyCardValid = NO;
+    _foldedSteps = 0;
+    _keyUntil = 0;
+}
+
+- (void)pushDigest:(CWStepDigest)d
+{
+    if (d.repeats <= 0) return;
+    if (_digestCount == 12) {
+        memmove(_digest, _digest + 1, sizeof(CWStepDigest) * 11);
+        _digestCount = 11;
+    }
+    _digest[_digestCount++] = d;
+}
+
+/* Fold consecutive identical instructions (same warrior + disassembly) into
+   one digest entry with a repeat count, unless a key point occurred. */
+- (void)foldStep:(CWTraceLine *)t
+{
+    CWStepDigest d;
+    memset(&d, 0, sizeof(d));
+    d.warrior = t->warrior;
+    d.addr = t->addr;
+    d.op = t->op;
+    d.firstCycle = t->cycle;
+    d.lastCycle = t->cycle;
+    d.repeats = 1;
+    d.keyKind = _mars.step_key;
+    d.keyAddr = _mars.step_key_addr;
+    strncpy(d.text, t->text, sizeof(d.text) - 1);
+
+    if (_currentValid && _mars.step_key == 0 &&
+        _current.warrior == d.warrior &&
+        strcmp(_current.text, d.text) == 0 &&
+        _current.repeats < 9999) {
+        _current.repeats++;
+        _current.lastCycle = d.lastCycle;
+        _current.addr = d.addr;
+        _foldedSteps++;
+        return;
+    }
+    if (_currentValid) [self pushDigest:_current];
+    _current = d;
+    _currentValid = YES;
+    _foldedSteps++;
+}
+
 - (void)animateOneFrame
 {
     double now = [NSDate timeIntervalSinceReferenceDate];
@@ -306,8 +458,14 @@ static const char *cwOpHint(CWOpcode op)
     if (_phase == CWPhaseRoundHold) {
         if (now >= _holdUntil) {
             cw_new_round(&_mars, _programs, _programCount);
+            [self resetDigest];
             _roundOver = NO;
             _accum = 0;
+            _phase = CWPhaseLive;
+            _phaseUntil = now + _runInterval;
+        }
+    } else if (_phase == CWPhaseKeyHold) {
+        if (now >= _keyUntil) {
             _phase = CWPhaseLive;
             _phaseUntil = now + _runInterval;
         }
@@ -329,7 +487,24 @@ static const char *cwOpHint(CWOpcode op)
             if (n > 400) n = 400;
             _accum -= n;
             for (int i = 0; i < n; i++) {
-                if (cw_step(&_mars)) {
+                int over = cw_step(&_mars);
+                CWTraceLine *t = &_mars.trace[(_mars.trace_head - 1 + CW_MAX_TRACE) % CW_MAX_TRACE];
+                [self foldStep:t];
+                if (_mars.step_key) {
+                    _keyCard = _current;
+                    _currentValid = NO;
+                    _keyCardValid = YES;
+                    if (over || _mars.step_key == 5) {
+                        _roundOver = YES;
+                        _holdUntil = now + 2.0;
+                        _phase = CWPhaseRoundHold;
+                    } else {
+                        _keyUntil = now + 2.6;
+                        _phase = CWPhaseKeyHold;
+                    }
+                    break;
+                }
+                if (over) {
                     _roundOver = YES;
                     _holdUntil = now + 2.0;
                     _phase = CWPhaseRoundHold;
@@ -427,6 +602,55 @@ static const char *cwOpHint(CWOpcode op)
     CGContextSetFillColorWithColor(ctx, bfg);
     CGContextFillRect(ctx, CGRectMake(x + 20, barY, barW * frac, 3));
     CGColorRelease(bfg);
+}
+
+/* ---------- bottom-left current step dock ---------- */
+
+- (void)drawStepDock:(CGContextRef)ctx bounds:(NSRect)bounds
+                grid:(CGRect)grid compact:(BOOL)compact
+{
+    if (compact) return;
+    CWStepDigest *d = _currentValid ? &_current
+                    : (_digestCount > 0 ? &_digest[_digestCount - 1] : NULL);
+    if (!d) return;
+    CGFloat w = MIN(grid.size.width - 24.0, 620.0);
+    if (w < 260.0) return;
+    CGFloat h = 76.0;
+    CGFloat x = grid.origin.x + 12.0;
+    CGFloat yTop = grid.origin.y + grid.size.height - h - 12.0;
+
+    CGRect r = CGRectMake(x, bounds.size.height - yTop - h, w, h);
+    CGColorRef bg = cwCG(0.012, 0.030, 0.029, 0.90);
+    CGContextSetFillColorWithColor(ctx, bg);
+    CGContextFillRect(ctx, r);
+    CGColorRelease(bg);
+    int ow = (d->warrior >= 0 && d->warrior < _programCount) ? d->warrior : 0;
+    CGColorRef bar = cwCG(kWarriorRGB[ow][0], kWarriorRGB[ow][1],
+                          kWarriorRGB[ow][2], 0.95);
+    CGContextSetFillColorWithColor(ctx, bar);
+    CGContextFillRect(ctx, CGRectMake(x, bounds.size.height - yTop - h, 3.0, h));
+    CGColorRef edge = cwCG(0.22, 0.56, 0.48, 0.50);
+    CGContextSetStrokeColorWithColor(ctx, edge);
+    CGContextSetLineWidth(ctx, 1.0);
+    CGContextStrokeRect(ctx, r);
+    CGColorRelease(edge);
+    CGColorRelease(bar);
+
+    NSString *head = [NSString stringWithFormat:@"▶ 当前步骤 NOW  ·  %s %@  ·  重复 ×%d",
+                      _programs[ow].name,
+                      [NSString stringWithUTF8String:kWarriorCN[ow]], d->repeats];
+    cwText(head, x + 12, yTop + 6, bounds, 11.5,
+           cwWarriorNS(ow, 0.98), YES);
+    NSString *ins = [NSString stringWithFormat:@"0x%04X   %s", d->addr, d->text];
+    cwText(ins, x + 12, yTop + 24, bounds, 15.0,
+           cwNS(0.88, 0.96, 0.92, 0.98), YES);
+
+    const char *cn = NULL, *en = NULL;
+    cwStepMeaning(d->op, d->repeats, &cn, &en);
+    cwText([NSString stringWithUTF8String:cn], x + 12, yTop + 48, bounds, 11.0,
+           cwNS(0.72, 0.88, 0.82, 0.94), NO);
+    cwText([NSString stringWithUTF8String:en], x + 12, yTop + 62, bounds, 10.0,
+           cwNS(0.52, 0.70, 0.66, 0.88), NO);
 }
 
 /* ---------- bilingual visual legend ---------- */
@@ -651,29 +875,34 @@ static const char *cwOpHint(CWOpcode op)
                       compact:(BOOL)compact
 {
     cwPanel(ctx, bounds, x, yTop, w, h,
-            compact ? @"TRACE  /  指令" : @"EXECUTION TRACE  /  指令追踪");
+            compact ? @"STEPS / 步骤（已合并）"
+                    : @"STEP DIGEST  /  步骤解读（重复已合并）");
 
     CGFloat lineH = compact ? 21.0 : 22.0;
-    CGFloat fontSize = compact ? 13.0 : 14.0;
+    CGFloat fontSize = compact ? 11.5 : 12.5;
     int nLines = (int)((h - 52.0) / lineH);
     if (nLines < 3) nLines = 3;
     if (nLines > (compact ? 7 : 12)) nLines = compact ? 7 : 12;
-    if (nLines > CW_MAX_TRACE) nLines = CW_MAX_TRACE;
 
-    int shown = MIN(nLines, _mars.trace_count);
+    /* Build a display list: folded history + in-progress current step. */
+    CWStepDigest list[13];
+    int total = 0;
+    for (int i = 0; i < _digestCount; i++) list[total++] = _digest[i];
+    if (_currentValid) list[total++] = _current;
+    int shown = MIN(nLines, total);
+    int start = total - shown;
+
     if (shown <= 0) {
         cwText(@"等待执行 / AWAITING CYCLE", x + 12, yTop + 36, bounds, 10.5,
                cwNS(0.45, 0.62, 0.72, 0.8), NO);
         return;
     }
 
-    int newest = (_mars.trace_head - 1 + CW_MAX_TRACE) % CW_MAX_TRACE;
     for (int i = 0; i < shown; i++) {
-        int idx = (newest - (shown - 1 - i) + CW_MAX_TRACE) % CW_MAX_TRACE;
-        CWTraceLine *t = &_mars.trace[idx];
+        CWStepDigest *d = &list[start + i];
         CGFloat ry = yTop + 28 + i * lineH;
         BOOL isLatest = (i == shown - 1);
-        int ow = (t->warrior >= 0 && t->warrior < _programCount) ? t->warrior : 0;
+        int ow = (d->warrior >= 0 && d->warrior < _programCount) ? d->warrior : 0;
 
         if (isLatest) {
             CGColorRef hl = cwCG(kWarriorRGB[ow][0], kWarriorRGB[ow][1],
@@ -685,25 +914,29 @@ static const char *cwOpHint(CWOpcode op)
             CGColorRelease(hl);
         }
 
+        NSString *rep = [NSString stringWithFormat:@"×%-3d", d->repeats];
         NSString *line = compact
-            ? [NSString stringWithFormat:@"%@ %04X %s",
-               isLatest ? @"▶" : @" ", t->addr, t->text]
-            : [NSString stringWithFormat:@"%@ %06u %-6s 0x%04X  %s",
-               isLatest ? @"▶" : @" ", t->cycle,
-               (t->warrior >= 0 && t->warrior < _programCount) ? _programs[t->warrior].name : "---",
-               t->addr, t->text];
-        cwText(line, x + (compact ? 8 : 12), ry, bounds, fontSize,
+            ? [NSString stringWithFormat:@"%@%@ %04X %s",
+               isLatest ? @"▶" : @" ", rep, d->addr, d->text]
+            : [NSString stringWithFormat:@"%@%@ %06u %-6s %04X %s",
+               isLatest ? @"▶" : @" ", rep, d->lastCycle,
+               (d->warrior >= 0 && d->warrior < _programCount) ? _programs[d->warrior].name : "---",
+               d->addr, d->text];
+        cwText(line, x + (compact ? 8 : 10), ry, bounds, fontSize,
                isLatest ? cwWarriorNS(ow, 1.0) : cwNS(0.62, 0.76, 0.70, 0.84), isLatest);
     }
 
-    NSString *hint = [NSString stringWithUTF8String:cwOpHint(_mars.last_op)];
+    CWStepDigest *cur = _currentValid ? &_current : (total > 0 ? &list[total - 1] : NULL);
+    CWOpcode op = cur ? cur->op : _mars.last_op;
+    int rep = cur ? cur->repeats : 0;
+    const char *cn = NULL, *en = NULL;
+    cwStepMeaning(op, rep, &cn, &en);
     NSString *last = compact
-        ? [NSString stringWithFormat:@"周期 %06u  %@", _mars.cycle, hint]
-        : [NSString stringWithFormat:@"周期 CYC %06u  %s  ->  %@",
-           _mars.cycle,
-           _mars.last_warrior >= 0 ? _programs[_mars.last_warrior].name : "---",
-           hint];
-    cwText(last, x + (compact ? 8 : 12), yTop + h - 23, bounds, compact ? 11.0 : 12.5,
+        ? [NSString stringWithFormat:@"周期 %06u · 合并 %u 步", _mars.cycle, _foldedSteps]
+        : [NSString stringWithFormat:@"合并 %u 步 · %@ / %@",
+           _foldedSteps,
+           [NSString stringWithUTF8String:cn], [NSString stringWithUTF8String:en]];
+    cwText(last, x + (compact ? 8 : 10), yTop + h - 23, bounds, compact ? 10.5 : 11.5,
            cwNS(0.46, 0.86, 0.74, 0.92), NO);
 }
 
@@ -712,40 +945,26 @@ static const char *cwOpHint(CWOpcode op)
                       compact:(BOOL)compact
 {
     cwPanel(ctx, bounds, x, yTop, w, h,
-            compact ? @"EVENTS  /  事件" : @"EVENT STREAM  /  内存事件");
+            compact ? @"KEY EVENTS / 关键事件"
+                    : @"KEY EVENTS & COMMENTARY / 关键事件与解说");
 
-    if (_mars.evcount <= 0) {
-        cwText(@"暂无事件 / NO EVENTS", x + 12, yTop + 36, bounds, 10.0,
-               cwNS(0.45, 0.62, 0.72, 0.8), NO);
-        return;
-    }
+    /* Upper half: key events only (ordinary writes are folded into STEP DIGEST). */
+    CGFloat evH = (h - 36.0) * (compact ? 0.33 : 0.44);
+    CGFloat lineH = compact ? 20.0 : 21.0;
+    int maxLines = (int)((evH - 6.0) / lineH);
+    if (maxLines < 2) maxLines = 2;
+    if (maxLines > (compact ? 5 : 8)) maxLines = compact ? 5 : 8;
 
-    CGFloat lineH = compact ? 21.0 : 22.0;
-    int maxLines = (int)((h - 38.0) / lineH);
-    if (maxLines < 3) maxLines = 3;
-    if (maxLines > (compact ? 7 : 12)) maxLines = compact ? 7 : 12;
-
-    /* Balanced selection: newest kills/splits, bombs and ordinary writes. */
     CWEvent picked[16];
     int np = 0;
-    int quotaKill = MAX(2, maxLines / 4);
-    int quotaBomb = MAX(3, maxLines / 3);
-    int quotaWrite = maxLines - quotaKill - quotaBomb;
-    int nkill = 0, nbomb = 0, nwrite = 0;
-    for (int i = _mars.evcount - 1; i >= 0; i--) {
+    for (int i = _mars.evcount - 1; i >= 0 && np < maxLines; i--) {
         CWEvent e = _mars.events[(_mars.evhead - _mars.evcount + i + CW_MAX_EVENTS) % CW_MAX_EVENTS];
-        if ((e.kind == CW_EV_KILL || e.kind == CW_EV_SPLIT || e.kind == CW_EV_ROUND) && nkill < quotaKill) {
-            picked[np++] = e; nkill++;
-        } else if (e.kind == CW_EV_BOMB && nbomb < quotaBomb) {
-            picked[np++] = e; nbomb++;
-        } else if (e.kind == CW_EV_WRITE && nwrite < quotaWrite) {
-            picked[np++] = e; nwrite++;
-        }
-        if (np >= maxLines) break;
+        if (e.kind == CW_EV_WRITE) continue;
+        picked[np++] = e;
     }
     for (int i = 0; i < np; i++) {
         CWEvent e = picked[i];
-        CGFloat ry = yTop + 30 + i * lineH;
+        CGFloat ry = yTop + 28 + i * lineH;
         int ow = (e.warrior >= 0 && e.warrior < _programCount) ? e.warrior : 0;
         NSColor *col;
         if (e.kind == CW_EV_KILL)      col = cwNS(1.00, 0.28, 0.34, 0.98);
@@ -761,9 +980,59 @@ static const char *cwOpHint(CWOpcode op)
                e.cycle, kind, wn, e.addr]
             : [NSString stringWithFormat:@"%06u %@ %s ----",
                e.cycle, kind, wn];
-        cwText(line, x + (compact ? 8 : 12), ry, bounds, compact ? 10.5 : 13.0,
+        cwText(line, x + (compact ? 8 : 12), ry, bounds, compact ? 10.5 : 12.5,
                col, e.kind == CW_EV_KILL);
     }
+
+    /* Lower half: tactical commentary card filling the previously empty area. */
+    CGFloat cy = yTop + 28.0 + evH + 6.0;
+    CGFloat ch = h - (cy - yTop) - 8.0;
+    if (ch < 44.0) return;
+    BOOL frozen = (_phase == CWPhaseKeyHold);
+    CGRect r = CGRectMake(x + 6, bounds.size.height - cy - ch, w - 12, ch);
+    CGColorRef bg = frozen ? cwCG(0.10, 0.055, 0.022, 0.96)
+                           : cwCG(0.018, 0.042, 0.040, 0.92);
+    CGContextSetFillColorWithColor(ctx, bg);
+    CGContextFillRect(ctx, r);
+    CGColorRelease(bg);
+    CGColorRef edge = frozen ? cwCG(0.96, 0.72, 0.30, 0.85)
+                             : cwCG(0.22, 0.56, 0.48, 0.45);
+    CGContextSetStrokeColorWithColor(ctx, edge);
+    CGContextSetLineWidth(ctx, frozen ? 1.5 : 1.0);
+    CGContextStrokeRect(ctx, r);
+    CGColorRelease(edge);
+
+    const char *label = NULL, *cn = NULL, *en = NULL;
+    cwKeyText(_keyCardValid ? _keyCard.keyKind : 0, &label, &cn, &en);
+    NSColor *headCol = _keyCardValid ? cwNS(0.98, 0.76, 0.36, 0.98)
+                                     : cwNS(0.56, 0.86, 0.78, 0.92);
+    cwText([NSString stringWithUTF8String:label], x + 14, cy + 5, bounds,
+           compact ? 10.5 : 12.0, headCol, YES);
+    if (frozen) {
+        cwText(@"❚❚ 定格 FREEZE", x + w - 118, cy + 5, bounds,
+               compact ? 9.0 : 10.5, cwNS(0.98, 0.72, 0.30, 0.98), YES);
+    }
+
+    if (_keyCardValid) {
+        int ow = (_keyCard.warrior >= 0 && _keyCard.warrior < _programCount)
+            ? _keyCard.warrior : 0;
+        NSString *who = [NSString stringWithFormat:@"%s %@  ·  周期 %06u  ·  0x%04X",
+                         _programs[ow].name,
+                         [NSString stringWithUTF8String:kWarriorCN[ow]],
+                         _keyCard.firstCycle,
+                         _keyCard.keyAddr >= 0 ? _keyCard.keyAddr : _keyCard.addr];
+        cwText(who, x + 14, cy + (compact ? 22 : 24), bounds,
+               compact ? 9.5 : 11.0, cwWarriorNS(ow, 0.96), NO);
+    }
+
+    CGFloat textY = cy + (compact ? 37 : 44);
+    cwDrawWrapped([NSString stringWithUTF8String:cn], x + 14, textY, w - 28,
+                  bounds, compact ? 10.0 : 11.5,
+                  cwNS(0.88, 0.94, 0.96, 0.96), 2);
+    cwDrawWrapped([NSString stringWithUTF8String:en], x + 14,
+                  textY + (compact ? 26 : 36), w - 28,
+                  bounds, compact ? 9.5 : 10.5,
+                  cwNS(0.60, 0.78, 0.86, 0.92), 2);
 }
 
 /* ---------- main draw ---------- */
@@ -853,7 +1122,9 @@ static const char *cwOpHint(CWOpcode op)
         BOOL holding = (_phase != CWPhaseLive);
         NSColor *statusCol = holding ? cwNS(0.96, 0.72, 0.32, 0.98)
                                      : cwNS(0.42, 0.90, 0.56, 0.98);
-        NSString *status = holding ? @"❚❚ 讲解暂停 / ANALYSIS HOLD" : @"● 实时运行 / SIMULATION LIVE";
+        NSString *status = (_phase == CWPhaseKeyHold)
+            ? @"❚❚ 关键点定格 / KEY POINT HOLD"
+            : (holding ? @"❚❚ 讲解暂停 / ANALYSIS HOLD" : @"● 实时运行 / SIMULATION LIVE");
         cwText(status, sx - 300, 16, bounds, 13.5, statusCol, YES);
 
         NSString *stat = [NSString stringWithFormat:@"周期 CYC %06u  回合 RD %04u  %u 周期/秒",
@@ -1097,8 +1368,15 @@ static const char *cwOpHint(CWOpcode op)
         }
     }
 
-    /* Analysis hold overlay */
-    if (_phase != CWPhaseLive) {
+    /* Bottom-left step readout fills the sparse corner of the arena */
+    [self drawStepDock:ctx bounds:bounds
+                  grid:CGRectMake(ox, gridYTop, gridW, gridH)
+               compact:!wide];
+
+    /* Analysis hold overlay (principle showcase only; key points use the
+       commentary card inside the EVENTS panel). */
+    if (_phase == CWPhaseAutoHold || _phase == CWPhaseManualHold ||
+        _phase == CWPhaseRoundHold) {
         [self drawHoldOverlay:ctx bounds:bounds
                          grid:CGRectMake(ox, bounds.size.height - oy - gridH, gridW, gridH)
                           now:now compact:!wide];
@@ -1205,6 +1483,7 @@ static const char *cwOpHint(CWOpcode op)
     cw_init(&_mars, (uint64_t)time(NULL));
     _mars.max_cycles = 18000;
     cw_new_round(&_mars, _programs, _programCount);
+    [self resetDigest];
     _roundOver = NO;
     _phase = CWPhaseLive;
     _phaseUntil = [NSDate timeIntervalSinceReferenceDate] + _runInterval;
@@ -1260,6 +1539,7 @@ static const char *cwOpHint(CWOpcode op)
 {
     (void)sender;
     cw_new_round(&_mars, _programs, _programCount);
+    [self resetDigest];
     _roundOver = NO;
     _phase = CWPhaseLive;
     _phaseUntil = [NSDate timeIntervalSinceReferenceDate] + _runInterval;

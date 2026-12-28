@@ -5,8 +5,23 @@ enum {
     CWPhaseLive = 0,
     CWPhaseAutoHold = 1,      /* periodic principle showcase, auto-resumes */
     CWPhaseManualHold = 2,    /* space key / Options button */
-    CWPhaseRoundHold = 3      /* winner banner between rounds */
+    CWPhaseRoundHold = 3,     /* winner banner between rounds */
+    CWPhaseKeyHold = 4        /* freeze on a key tactical moment */
 };
+
+/* One folded execution step: consecutive identical instructions collapse
+   into a single digest with a repeat count. */
+typedef struct {
+    uint32_t firstCycle;
+    uint32_t lastCycle;
+    int warrior;
+    int addr;
+    CWOpcode op;
+    int keyKind;              /* 0=none, 1=bomb, 2=kill, 3=split, 4=scan, 5=round */
+    int keyAddr;
+    int repeats;
+    char text[48];
+} CWStepDigest;
 
 @interface CoreWarView : ScreenSaverView
 {
@@ -30,6 +45,16 @@ enum {
     int _principleIndex;
     double _scanPhase;      /* 0..1 sweeping scanline */
     int _cellOwnerCount[CW_MAX_WARRIORS];
+
+    /* Folded step digest + tactical key-point commentary */
+    CWStepDigest _digest[12];
+    int _digestCount;
+    CWStepDigest _current;
+    BOOL _currentValid;
+    CWStepDigest _keyCard;
+    BOOL _keyCardValid;
+    double _keyUntil;
+    uint32_t _foldedSteps;
 }
 - (IBAction)doneSheet:(id)sender;
 - (IBAction)restartBattle:(id)sender;

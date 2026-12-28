@@ -558,6 +558,10 @@ int cw_step(CWMars *m)
     m->phead = (m->phead + 1) % CW_MAX_PROCESSES;
     m->pnprocs--;
     m->cycle++;
+    m->step_key = 0;
+    m->step_key_addr = -1;
+    uint32_t bombs_before = m->total_bombs;
+    uint32_t splits_before = m->total_splits;
 
     int pc = cw_wrap(p.pc);
     CWCell ins = m->core[pc];
@@ -653,7 +657,11 @@ int cw_step(CWMars *m)
                       ainst.op == binst.op && ainst.mod == binst.mod);
             int lt = (ainst.a < binst.a && ainst.b < binst.b);
             int match = (ins.op == CW_CMP) ? eq : ((ins.op == CW_SNE) ? !eq : lt);
-            nextpc = match ? cw_wrap(pc + 2) : nextpc;
+            if (match) {
+                nextpc = cw_wrap(pc + 2);
+                m->step_key = 4;
+                m->step_key_addr = pc;
+            }
             break;
         }
         case CW_NOP:
@@ -661,10 +669,23 @@ int cw_step(CWMars *m)
             break;
     }
 
+    if (m->total_bombs > bombs_before) {
+        m->step_key = 1;
+        m->step_key_addr = -1;
+        for (int k = m->evcount - 1; k >= 0; k--) {
+            CWEvent *e = &m->events[(m->evhead - m->evcount + k + CW_MAX_EVENTS) % CW_MAX_EVENTS];
+            if (e->kind == CW_EV_BOMB) { m->step_key_addr = e->addr; break; }
+        }
+    } else if (m->total_splits > splits_before) {
+        m->step_key = 3;
+        m->step_key_addr = spawnpc;
+    }
     if (killed) {
         cw_kill_process(m, p.warrior);
         m->total_kills++;
         cw_push_event(m, CW_EV_KILL, p.warrior, pc, pc);
+        m->step_key = 2;
+        m->step_key_addr = pc;
     } else {
         m->procs[m->ptail].warrior = p.warrior;
         m->procs[m->ptail].pc = nextpc;
@@ -687,6 +708,8 @@ int cw_step(CWMars *m)
         if (live == 1) { m->winner = last; m->wins[last]++; }
         else m->draw = 1;
         cw_push_event(m, CW_EV_ROUND, last, -1, pc);
+        m->step_key = 5;
+        m->step_key_addr = -1;
         return 1;
     }
     return 0;

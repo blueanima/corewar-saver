@@ -93,6 +93,11 @@ typedef struct {
     CWOpcode last_op;
     CWTraceLine trace[CW_MAX_TRACE];
     int trace_head, trace_count;
+
+    /* Per-step key-point classification for the presentation layer:
+       0=none, 1=bomb, 2=kill, 3=split, 4=scan-hit, 5=round-end. */
+    int step_key;
+    int step_key_addr;
 } CWMars;
 
 void cw_init(CWMars *m, uint64_t seed);

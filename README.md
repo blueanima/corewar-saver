@@ -27,11 +27,17 @@ macOS 12+ / Apple Silicon (arm64). Zero third-party dependencies — self-contai
 
 ## 截图 / Screenshots
 
-宽屏运行态：左侧核心战场，右侧环形拓扑 / 战士状态 / 指令追踪 / 内存事件，底部为中英双语图例（战士颜色、进程白点、DAT 炸弹红闪、亮度衰减、起点方块）。
+宽屏运行态：左侧核心战场（左下角常驻「当前步骤」解读卡），右侧环形拓扑 / 战士状态 / 步骤摘要（重复折叠为 `×N`）/ 关键事件与解说，底部为中英双语图例（战士颜色、进程白点、DAT 炸弹红闪、亮度衰减、起点方块）。
 
-Wide live view: core arena on the left, ring topology / warrior telemetry / execution trace / event stream on the right, with a bilingual legend along the bottom (warrior colours, white process pointer, red DAT bomb flash, brightness decay, start square).
+Wide live view: core arena on the left with a live "Now Executing" readout in its lower-left corner, ring topology / warrior telemetry / folded step digest (`×N` repeats merged) / key events with commentary on the right, plus a bilingual legend along the bottom.
 
 ![宽屏运行 / Wide live](docs/screenshots/wide-live.png)
+
+关键点定格：投弹、击杀、分裂、扫描命中时自动冻结 2.6 秒，右侧中英解说卡说明这一步在做什么。
+
+Key-point freeze: bomb drops, kills, splits and scan matches pause for 2.6 s while the bilingual commentary card explains what just happened.
+
+![关键点解说 / Key-point commentary](docs/screenshots/key-commentary.png)
 
 自动暂停讲解：每轮运行后冻结，中英双语展示六条磁芯大战原理，随后自动继续。
 
@@ -61,7 +67,9 @@ System Settings cover thumbnail, captured from a real running frame.
 - **DAT 即炸弹 / DAT as bomb**：把 `DAT` 写进别人代码就是投弹，红色闪点为落点；执行到 `DAT` 的进程立即终止。
 - **扫描与增殖 / Scan & split**：`CMP` 扫描目标，`SPL` 指数扩张；战士全部进程消亡即出局，最后存活者胜出。
 - **六个经典战士 / Six classic warriors**：`imp` 小鬼、`dwarf` 矮人、`paper` 纸片、`stone` 石头、`scanner` 扫描器、`vampire` 吸血鬼；三组预设可切换。
-- **逐条指令追踪 / Real execution trace**：TRACE 显示实际执行过的周期、战士、地址与反汇编，默认 6 周期/秒，看得清每条命令。
+- **重复自动合并 / Folded step digest**：连续相同的指令自动折叠成一条并显示 `×N` 重复次数，默认 4 周期/秒；左下角常驻「当前步骤」卡显示正在执行的 Redcode 与中英含义，不刷屏。
+- **关键点解说 / Key-point commentary**：投弹、击杀、分裂、扫描命中、终局自动定格 2.6 秒，事件面板下半部的中英解说卡解释「发生了什么、后果是什么」；普通写入不再挤占事件流。
+- **逐条指令追踪 / Real execution trace**：STEP DIGEST 显示实际执行过的周期、战士、地址与反汇编，看得清每一步。
 - **90 年代 CRT 质感 / 90s CRT phosphor**：P1 绿、琥珀、柔玫瑰配色，扫描线与边缘暗角，运行 18 秒 / 暂停 5.5 秒的讲解节奏可调。
 - **全界面中英双语 / Fully bilingual**：配置弹框、HUD、四个遥测面板、图例、讲解卡片、事件类型与指令提示全部中英对照（Redcode 指令保留原语法）。
 
@@ -70,7 +78,7 @@ System Settings cover thumbnail, captured from a real running frame.
 | 项目 / Option | 中文 | English |
 | --- | --- | --- |
 | Warrior set / 战士组合 | 六战士混战 / 复制者对轰炸机 / 经典小鬼对矮人 | All-out melee (6) / Replicator vs bomber (3) / Classic imp vs dwarf (2) |
-| Speed / 速度 | 2–240 周期/秒，默认 6 | 2–240 cycles/s, default 6 |
+| Speed / 速度 | 1–240 周期/秒，默认 4 | 1–240 cycles/s, default 4 |
 | Phosphor decay / 磷光衰减 | 60–6000，默认 1800 | 60–6000, default 1800 |
 | Auto analysis pause / 自动暂停讲解 | 开关，默认开 | Toggle, on by default |
 | Run interval / 运行时长 | 3–30 秒，默认 18 | 3–30 s, default 18 |
