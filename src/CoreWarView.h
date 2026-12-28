@@ -54,7 +54,11 @@ typedef struct {
     CWStepDigest _keyCard;
     BOOL _keyCardValid;
     double _keyUntil;
+    double _nextKeyAllowed;   /* wall time when the next key freeze may start */
+    CWStepDigest _pendingKey;
+    BOOL _pendingValid;
     uint32_t _foldedSteps;
+    int _pendingKeyKind;
 }
 - (IBAction)doneSheet:(id)sender;
 - (IBAction)restartBattle:(id)sender;

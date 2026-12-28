@@ -26,11 +26,12 @@ Requirements:
   macOS with Xcode Command Line Tools (clang, ScreenSaver.framework)
 
 Then enable in: System Settings -> Wallpaper -> Screen Saver -> Core War
-Defaults: 4 cycles/s, phosphor decay 1800, 18s run / 5.5s analysis hold,
+Defaults: 80 cycles/s, phosphor decay 1800, run-through with key-point freezes
+(2.4s hold, 4.5s minimum live gap; kill > scan hit > split > bomb),
 CRT scanlines + vignette, folded step digest (repeats merged as xN),
-bilingual tactical key-point commentary with 2.6s freeze.
-Configuration: click Options to choose warrior set, speed (1-240 cycles/s),
-phosphor decay, automatic analysis pauses. Press Space to pause / resume.
+bilingual tactical key-point commentary. Optional principle pause is off by default.
+Configuration: click Options to choose warrior set, speed (4-480 cycles/s),
+phosphor decay, automatic principle pauses. Press Space to pause / resume.
 EOF
 }
 

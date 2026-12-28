@@ -7,9 +7,9 @@
 #define kMaxWarriors 6
 #define kNumPrinciples 6
 
-#define kSpeedDefault     4.0
-#define kSpeedMin         1.0
-#define kSpeedMax       240.0
+#define kSpeedDefault    80.0
+#define kSpeedMin         4.0
+#define kSpeedMax       480.0
 #define kTrailDefault  1800.0
 #define kTrailMin        60.0
 #define kTrailMax      6000.0
@@ -19,6 +19,13 @@
 #define kHoldDefault      5.5
 #define kHoldMin          1.5
 #define kHoldMax         10.0
+
+/* Key-step commentary: run flat-out between key points, then freeze briefly
+   on the single most important event (kill > scan > split > bomb). */
+#define kKeyGapDefault    4.5   /* live seconds before another freeze */
+#define kKeyHoldDefault   2.4   /* freeze seconds per key point */
+#define kKeyHoldMax       6.0
+#define kDefaultsRev        2   /* bump to migrate old persisted speeds */
 
 /* Muted phosphor palette: 1990s CRT terminal, not modern neon. */
 static const CGFloat kWarriorRGB[kMaxWarriors][3] = {
@@ -112,17 +119,61 @@ static NSColor *cwWarriorNS(int w, CGFloat a)
     return cwNS(kWarriorRGB[w][0], kWarriorRGB[w][1], kWarriorRGB[w][2], a);
 }
 
-/* yTop is measured downward from the top of bounds (AppKit convention). */
-static void cwText(NSString *s, CGFloat x, CGFloat yTop, NSRect bounds,
-                   CGFloat size, NSColor *col, BOOL bold)
+static NSFont *cwFont(NSString *s, CGFloat size, BOOL bold)
 {
     BOOL ascii = [s canBeConvertedToEncoding:NSASCIIStringEncoding];
     NSFont *f = ascii
         ? [NSFont fontWithName:(bold ? @"Menlo-Bold" : @"Menlo-Regular") size:size]
         : (bold ? [NSFont boldSystemFontOfSize:size] : [NSFont systemFontOfSize:size]);
     if (!f) f = bold ? [NSFont boldSystemFontOfSize:size] : [NSFont systemFontOfSize:size];
+    return f;
+}
+
+/* yTop is measured downward from the top of bounds (AppKit convention). */
+static void cwText(NSString *s, CGFloat x, CGFloat yTop, NSRect bounds,
+                   CGFloat size, NSColor *col, BOOL bold)
+{
+    NSFont *f = cwFont(s, size, bold);
     [s drawAtPoint:NSMakePoint(x, bounds.size.height - yTop - size - 2)
       withAttributes:@{NSFontAttributeName: f, NSForegroundColorAttributeName: col}];
+}
+
+static CGFloat cwTextWidth(NSString *s, CGFloat size, BOOL bold)
+{
+    NSFont *f = cwFont(s, size, bold);
+    return [s sizeWithAttributes:@{NSFontAttributeName: f}].width;
+}
+
+/* Truncate with an ellipsis so fixed-width panels never spill or collide. */
+static NSString *cwFitText(NSString *s, CGFloat size, BOOL bold, CGFloat maxW)
+{
+    if (maxW <= 0) return @"";
+    if (cwTextWidth(s, size, bold) <= maxW) return s;
+    NSString *ell = @"…";
+    CGFloat ew = cwTextWidth(ell, size, bold);
+    NSMutableString *out = [NSMutableString string];
+    CGFloat used = 0;
+    for (NSUInteger i = 0; i < [s length]; i++) {
+        NSString *ch = [s substringWithRange:NSMakeRange(i, 1)];
+        CGFloat w = cwTextWidth(ch, size, bold);
+        if (used + w + ew > maxW) break;
+        [out appendString:ch];
+        used += w;
+    }
+    [out appendString:ell];
+    return out;
+}
+
+static void cwTextFit(NSString *s, CGFloat x, CGFloat yTop, CGFloat maxW,
+                      NSRect bounds, CGFloat size, NSColor *col, BOOL bold)
+{
+    cwText(cwFitText(s, size, bold, maxW), x, yTop, bounds, size, col, bold);
+}
+
+static void cwTextRight(NSString *s, CGFloat rightX, CGFloat yTop, NSRect bounds,
+                        CGFloat size, NSColor *col, BOOL bold)
+{
+    cwText(s, rightX - cwTextWidth(s, size, bold), yTop, bounds, size, col, bold);
 }
 
 static void cwPanel(CGContextRef ctx, NSRect bounds, CGFloat x, CGFloat yTop,
@@ -302,12 +353,23 @@ static int cwDrawWrapped(NSString *s, CGFloat x, CGFloat yTop, CGFloat w,
 
 @implementation CoreWarView
 
+- (void)migrateDefaultsIfNeeded:(NSUserDefaults *)d
+{
+    if ([d integerForKey:@"CoreWarSaver.rev"] >= kDefaultsRev) return;
+    /* Older builds persisted 4 cycles/s and auto-pause on; the new model runs
+       ordinary steps at full speed and only freezes on key points. */
+    [d setDouble:kSpeedDefault forKey:@"CoreWarSaver.speed"];
+    [d setBool:NO forKey:@"CoreWarSaver.autoPause"];
+    [d setInteger:kDefaultsRev forKey:@"CoreWarSaver.rev"];
+}
+
 - (id)initWithFrame:(NSRect)frame isPreview:(BOOL)isPreview
 {
     self = [super initWithFrame:frame isPreview:isPreview];
     if (self) {
         [self setAnimationTimeInterval:1.0 / 60.0];
         NSUserDefaults *d = [NSUserDefaults standardUserDefaults];
+        [self migrateDefaultsIfNeeded:d];
         _preset = (int)cw_clamp([d integerForKey:@"CoreWarSaver.preset"], 0, 2);
         NSNumber *spd = [d objectForKey:@"CoreWarSaver.speed"];
         NSNumber *trl = [d objectForKey:@"CoreWarSaver.trail"];
@@ -316,7 +378,7 @@ static int cwDrawWrapped(NSString *s, CGFloat x, CGFloat yTop, CGFloat w,
         _speed = cw_clamp(spd ? [spd doubleValue] : kSpeedDefault, kSpeedMin, kSpeedMax);
         _trail = cw_clamp(trl ? [trl doubleValue] : kTrailDefault, kTrailMin, kTrailMax);
         _autoPause = ([d objectForKey:@"CoreWarSaver.autoPause"] == nil)
-            ? YES : [d boolForKey:@"CoreWarSaver.autoPause"];
+            ? NO : [d boolForKey:@"CoreWarSaver.autoPause"];
         _runInterval = cw_clamp(run ? [run doubleValue] : kRunDefault, kRunMin, kRunMax);
         _pauseDuration = cw_clamp(hld ? [hld doubleValue] : kHoldDefault, kHoldMin, kHoldMax);
         _holdUntil = 0;
@@ -325,6 +387,8 @@ static int cwDrawWrapped(NSString *s, CGFloat x, CGFloat yTop, CGFloat w,
         _principleIndex = 0;
         _roundOver = NO;
         _sheet = nil;
+        _nextKeyAllowed = [NSDate timeIntervalSinceReferenceDate] + kKeyGapDefault;
+        _pendingValid = NO;
         [self setupPrograms];
         cw_init(&_mars, (uint64_t)time(NULL) ^ 0x5A17C0DEULL);
         _mars.max_cycles = 18000;
@@ -344,6 +408,7 @@ static int cwDrawWrapped(NSString *s, CGFloat x, CGFloat yTop, CGFloat w,
 {
     NSUserDefaults *d = [NSUserDefaults standardUserDefaults];
     if (!d) return;
+    [self migrateDefaultsIfNeeded:d];
     int p = (int)cw_clamp([d integerForKey:@"CoreWarSaver.preset"], 0, 2);
     if (p != _preset) {
         _preset = p;
@@ -363,7 +428,7 @@ static int cwDrawWrapped(NSString *s, CGFloat x, CGFloat yTop, CGFloat w,
     _speed = cw_clamp(spd ? [spd doubleValue] : kSpeedDefault, kSpeedMin, kSpeedMax);
     _trail = cw_clamp(trl ? [trl doubleValue] : kTrailDefault, kTrailMin, kTrailMax);
     _autoPause = ([d objectForKey:@"CoreWarSaver.autoPause"] == nil)
-        ? YES : [d boolForKey:@"CoreWarSaver.autoPause"];
+        ? NO : [d boolForKey:@"CoreWarSaver.autoPause"];
     _runInterval = cw_clamp(run ? [run doubleValue] : kRunDefault, kRunMin, kRunMax);
     _pauseDuration = cw_clamp(hld ? [hld doubleValue] : kHoldDefault, kHoldMin, kHoldMax);
 }
@@ -388,6 +453,8 @@ static int cwDrawWrapped(NSString *s, CGFloat x, CGFloat yTop, CGFloat w,
         if (_phase == CWPhaseKeyHold) {
             _phase = CWPhaseLive;
             _phaseUntil = [NSDate timeIntervalSinceReferenceDate] + _runInterval;
+            _nextKeyAllowed = [NSDate timeIntervalSinceReferenceDate] + kKeyGapDefault;
+            _pendingValid = NO;
         } else if (_phase == CWPhaseManualHold) {
             _phase = CWPhaseLive;
             _phaseUntil = [NSDate timeIntervalSinceReferenceDate] + _runInterval;
@@ -404,6 +471,9 @@ static int cwDrawWrapped(NSString *s, CGFloat x, CGFloat yTop, CGFloat w,
     _digestCount = 0;
     _currentValid = NO;
     _keyCardValid = NO;
+    _pendingValid = NO;
+    /* Let the new round run flat-out for a while before the first freeze. */
+    _nextKeyAllowed = [NSDate timeIntervalSinceReferenceDate] + kKeyGapDefault;
     _foldedSteps = 0;
     _keyUntil = 0;
 }
@@ -450,6 +520,27 @@ static int cwDrawWrapped(NSString *s, CGFloat x, CGFloat yTop, CGFloat w,
     _foldedSteps++;
 }
 
+/* Queue a key point. Ordinary steps never slow the run down; when the
+   cooldown window has elapsed, freeze on the highest-priority event seen
+   since the last hold (kill > scan hit > split > bomb). */
+- (void)considerKey:(CWStepDigest)d now:(double)now
+{
+    static const int prio[6] = { 0, 1, 4, 2, 3, 5 };
+    int k = (d.keyKind >= 0 && d.keyKind < 6) ? d.keyKind : 0;
+    int old = (_pendingKey.keyKind >= 0 && _pendingKey.keyKind < 6) ? _pendingKey.keyKind : 0;
+    if (!_pendingValid || prio[k] >= prio[old]) {
+        _pendingKey = d;
+        _pendingValid = YES;
+    }
+    if (_pendingValid && now >= _nextKeyAllowed) {
+        _keyCard = _pendingKey;
+        _keyCardValid = YES;
+        _pendingValid = NO;
+        _phase = CWPhaseKeyHold;
+        _keyUntil = now + kKeyHoldDefault;
+    }
+}
+
 - (void)animateOneFrame
 {
     double now = [NSDate timeIntervalSinceReferenceDate];
@@ -459,6 +550,7 @@ static int cwDrawWrapped(NSString *s, CGFloat x, CGFloat yTop, CGFloat w,
         if (now >= _holdUntil) {
             cw_new_round(&_mars, _programs, _programCount);
             [self resetDigest];
+            _nextKeyAllowed = now + kKeyGapDefault;
             _roundOver = NO;
             _accum = 0;
             _phase = CWPhaseLive;
@@ -468,6 +560,8 @@ static int cwDrawWrapped(NSString *s, CGFloat x, CGFloat yTop, CGFloat w,
         if (now >= _keyUntil) {
             _phase = CWPhaseLive;
             _phaseUntil = now + _runInterval;
+            _nextKeyAllowed = now + kKeyGapDefault;
+            _pendingValid = NO;
         }
     } else if (_phase == CWPhaseAutoHold) {
         if (now >= _phaseUntil || !_autoPause) {
@@ -486,6 +580,7 @@ static int cwDrawWrapped(NSString *s, CGFloat x, CGFloat yTop, CGFloat w,
             int n = (int)_accum;
             if (n > 400) n = 400;
             _accum -= n;
+            BOOL held = NO;
             for (int i = 0; i < n; i++) {
                 int over = cw_step(&_mars);
                 CWTraceLine *t = &_mars.trace[(_mars.trace_head - 1 + CW_MAX_TRACE) % CW_MAX_TRACE];
@@ -496,20 +591,32 @@ static int cwDrawWrapped(NSString *s, CGFloat x, CGFloat yTop, CGFloat w,
                     _keyCardValid = YES;
                     if (over || _mars.step_key == 5) {
                         _roundOver = YES;
-                        _holdUntil = now + 2.0;
+                        _holdUntil = now + 2.2;
                         _phase = CWPhaseRoundHold;
-                    } else {
-                        _keyUntil = now + 2.6;
-                        _phase = CWPhaseKeyHold;
+                        _pendingValid = NO;
+                        held = YES;
+                        break;
                     }
-                    break;
+                    [self considerKey:_current now:now];
+                    if (_phase == CWPhaseKeyHold) { held = YES; break; }
                 }
                 if (over) {
                     _roundOver = YES;
-                    _holdUntil = now + 2.0;
+                    _holdUntil = now + 2.2;
                     _phase = CWPhaseRoundHold;
+                    _pendingValid = NO;
+                    held = YES;
                     break;
                 }
+            }
+            /* Cooldown window just elapsed with a queued key point: freeze now. */
+            if (!held && _pendingValid && now >= _nextKeyAllowed &&
+                _phase == CWPhaseLive) {
+                _keyCard = _pendingKey;
+                _keyCardValid = YES;
+                _pendingValid = NO;
+                _phase = CWPhaseKeyHold;
+                _keyUntil = now + kKeyHoldDefault;
             }
         }
     }
@@ -672,13 +779,14 @@ static int cwDrawWrapped(NSString *s, CGFloat x, CGFloat yTop, CGFloat w,
     CGColorRelease(edge);
 
     if (compact) {
-        cwText(@"图例 LEGEND  ● 进程 PROC  ▣ DAT 炸弹 BOMB  亮=新 NEW",
-               x + 10.0, yTop + 5.0, bounds, 10.0,
+        cwTextFit(@"图例 LEGEND  ● 进程 PROC  ▣ DAT 炸弹 BOMB  亮=新 NEW",
+               x + 10.0, yTop + 5.0, w - 20.0, bounds, 10.0,
                cwNS(0.62, 0.82, 0.76, 0.94), NO);
-        for (int i = 0; i < _programCount; i++) {
+        CGFloat colStep = MAX(96.0, (w - 20.0) / 3.0);
+        for (int i = 0; i < _programCount && i < 6; i++) {
             int owner = kPresetIdx[_preset][i];
             int row = i / 3, col = i % 3;
-            CGFloat cx = x + 10.0 + col * 124.0;
+            CGFloat cx = x + 10.0 + col * colStep;
             CGFloat cy = yTop + 24.0 + row * 18.0;
             CGColorRef c = cwCG(kWarriorRGB[owner][0], kWarriorRGB[owner][1],
                                 kWarriorRGB[owner][2], 0.96);
@@ -688,7 +796,7 @@ static int cwDrawWrapped(NSString *s, CGFloat x, CGFloat yTop, CGFloat w,
             NSString *nm = [NSString stringWithFormat:@"%s %@",
                             _programs[i].name,
                             [NSString stringWithUTF8String:kWarriorCN[owner]]];
-            cwText(nm, cx + 12.0, cy, bounds, 10.0,
+            cwTextFit(nm, cx + 12.0, cy, colStep - 16.0, bounds, 10.0,
                    cwWarriorNS(owner, 0.96), YES);
         }
         return;
@@ -697,9 +805,18 @@ static int cwDrawWrapped(NSString *s, CGFloat x, CGFloat yTop, CGFloat w,
     CGFloat sw = 10.0;
     CGFloat cy = yTop + 10.0;
     CGFloat cx = x + 10.0;
-    cwText(@"图例 LEGEND", cx, cy, bounds, 11.0,
+    cwTextFit(@"图例 LEGEND", cx, cy, 80.0, bounds, 11.0,
            cwNS(0.56, 0.86, 0.78, 0.96), YES);
     cx += 84.0;
+
+    NSString *tail = @"● 进程 PROC   ▣ DAT 炸弹 BOMB   ■ 起点 START   亮→暗 新→旧 NEW→OLD";
+    CGFloat tailW = cwTextWidth(tail, 11.0, NO);
+    BOOL showTail = (cx + _programCount * 106.0 + 14.0 + tailW + 10.0 <= x + w);
+    CGFloat step = 106.0;
+    if (!showTail && _programCount > 0) {
+        step = MAX(60.0, (w - 94.0 - 40.0) / (CGFloat)_programCount);
+        step = MIN(106.0, step);
+    }
 
     for (int i = 0; i < _programCount; i++) {
         int owner = kPresetIdx[_preset][i];
@@ -711,14 +828,15 @@ static int cwDrawWrapped(NSString *s, CGFloat x, CGFloat yTop, CGFloat w,
         NSString *nm = [NSString stringWithFormat:@"%s %@",
                         _programs[i].name,
                         [NSString stringWithUTF8String:kWarriorCN[owner]]];
-        cwText(nm, cx + sw + 4.0, cy, bounds, 11.0,
+        cwTextFit(nm, cx + sw + 4.0, cy, step - sw - 8.0, bounds, 11.0,
                cwWarriorNS(owner, 0.96), YES);
-        cx += 106.0;
+        cx += step;
     }
 
-    cwText(@"● 进程 PROC   ▣ DAT 炸弹 BOMB   ■ 起点 START   亮→暗 新→旧 NEW→OLD",
-           cx + 14.0, cy, bounds, 11.0,
-           cwNS(0.62, 0.80, 0.74, 0.92), NO);
+    if (showTail) {
+        cwText(tail, cx + 14.0, cy, bounds, 11.0,
+               cwNS(0.62, 0.80, 0.74, 0.92), NO);
+    }
 }
 
 /* ---------- right-hand telemetry panels ---------- */
@@ -822,9 +940,16 @@ static int cwDrawWrapped(NSString *s, CGFloat x, CGFloat yTop, CGFloat w,
             compact ? @"WARRIORS  /  战士" : @"WARRIOR TELEMETRY  /  战士状态");
 
     CGFloat rowH = (h - 30.0) / (CGFloat)_programCount;
-    CGFloat statX = compact ? x + 102 : x + 162;
-    CGFloat barW = compact ? (w - 112) : (w - 178);
-    CGFloat bx = compact ? x + 102 : x + 162;
+    CGFloat statX = compact ? x + 108 : x + 162;
+    /* Only show the role sub-line when the row is tall enough to hold it
+       without colliding with the next row or its own share bar. */
+    BOOL showRole = (!compact && rowH >= 33.0);
+    CGFloat nameSize = compact ? 10.0 : 13.5;
+    CGFloat statSize = compact ? 9.2 : 12.0;
+    CGFloat roleSize = rowH >= 42.0 ? 10.5 : 10.0;
+    CGFloat barW = compact ? (w - 116) : (w - 178);
+    CGFloat bx = compact ? x + 108 : x + 162;
+    CGFloat barH = compact ? 16.0 : rowH - 4.0;
 
     for (int i = 0; i < _programCount; i++) {
         CGFloat ry = yTop + 30.0 + i * rowH;
@@ -843,22 +968,28 @@ static int cwDrawWrapped(NSString *s, CGFloat x, CGFloat yTop, CGFloat w,
         NSString *name = compact
             ? [NSString stringWithFormat:@"%s %@", _programs[i].name, cn]
             : [NSString stringWithFormat:@"%s / %@", _programs[i].name, cn];
-        cwText(name, x + (compact ? 20 : 26), ry, bounds, compact ? 10.5 : 13.5,
-               cwWarriorNS(owner, 0.98), YES);
+        cwTextFit(name, x + (compact ? 20 : 26), ry,
+                  statX - (x + (compact ? 20 : 26)) - 4.0,
+                  bounds, nameSize, cwWarriorNS(owner, 0.98), YES);
 
         NSString *stat = compact
             ? [NSString stringWithFormat:@"进程 P%-2d %4.1f%%", _mars.alive[owner], pct * 100.0]
             : [NSString stringWithFormat:@"进程 P:%-3d  %4.1f%%  胜 W%03d",
                _mars.alive[owner], pct * 100.0, _mars.wins[owner]];
-        cwText(stat, statX, ry + (compact ? 0 : 1), bounds, compact ? 10.0 : 12.0,
-               cwNS(0.64, 0.78, 0.72, 0.90), NO);
-
-        if (!compact && rowH >= 30) {
-            cwText([NSString stringWithUTF8String:kWarriorRole[idx]], x + 26, ry + 18, bounds, 11.0,
-                   cwNS(0.52, 0.68, 0.62, 0.85), NO);
+        if (compact) {
+            cwTextRight(stat, x + w - 8, ry, bounds, statSize,
+                        cwNS(0.64, 0.78, 0.72, 0.90), NO);
+        } else {
+            cwTextFit(stat, statX, ry + 1, x + w - statX - 8, bounds,
+                      statSize, cwNS(0.64, 0.78, 0.72, 0.90), NO);
         }
 
-        CGFloat by = bounds.size.height - (ry + (compact ? 16 : 31));
+        if (showRole) {
+            cwTextFit([NSString stringWithUTF8String:kWarriorRole[idx]], x + 26, ry + 17,
+                      w - 36, bounds, roleSize, cwNS(0.52, 0.68, 0.62, 0.85), NO);
+        }
+
+        CGFloat by = bounds.size.height - (ry + barH);
         CGColorRef bbg = cwCG(0.08, 0.16, 0.15, 0.9);
         CGContextSetFillColorWithColor(ctx, bbg);
         CGContextFillRect(ctx, CGRectMake(bx, by, barW, 2.5));
@@ -878,10 +1009,16 @@ static int cwDrawWrapped(NSString *s, CGFloat x, CGFloat yTop, CGFloat w,
             compact ? @"STEPS / 步骤（已合并）"
                     : @"STEP DIGEST  /  步骤解读（重复已合并）");
 
-    CGFloat lineH = compact ? 21.0 : 22.0;
+    /* Reserve the footer first so the digest rows can never ride over the
+       fold statistics, and stretch rows only inside the remaining box. */
+    BOOL showFoot = (!compact && h >= 150.0);
+    CGFloat footH = compact ? 26.0 : (showFoot ? 66.0 : 26.0);
+    CGFloat listTop = 28.0;
+    CGFloat listH = MAX(16.0, h - listTop - footH - 2.0);
+    CGFloat lineH = compact ? 20.0 : 21.0;
     CGFloat fontSize = compact ? 11.5 : 12.5;
-    int nLines = (int)((h - 52.0) / lineH);
-    if (nLines < 3) nLines = 3;
+    int nLines = (int)(listH / lineH);
+    if (nLines < 1) nLines = 1;
     if (nLines > (compact ? 7 : 12)) nLines = compact ? 7 : 12;
 
     /* Build a display list: folded history + in-progress current step. */
@@ -892,8 +1029,8 @@ static int cwDrawWrapped(NSString *s, CGFloat x, CGFloat yTop, CGFloat w,
     int shown = MIN(nLines, total);
     int start = total - shown;
     /* Stretch row spacing when few folded steps exist so the panel stays
-       balanced on full-screen displays. */
-    CGFloat rowH = shown > 0 ? MIN(34.0, (h - 52.0) / (CGFloat)shown) : lineH;
+       balanced on full-screen displays, without invading the footer. */
+    CGFloat rowH = shown > 0 ? MIN(34.0, listH / (CGFloat)shown) : lineH;
 
     if (shown <= 0) {
         cwText(@"等待执行 / AWAITING CYCLE", x + 12, yTop + 36, bounds, 10.5,
@@ -903,7 +1040,7 @@ static int cwDrawWrapped(NSString *s, CGFloat x, CGFloat yTop, CGFloat w,
 
     for (int i = 0; i < shown; i++) {
         CWStepDigest *d = &list[start + i];
-        CGFloat ry = yTop + 28 + i * rowH;
+        CGFloat ry = yTop + listTop + i * rowH;
         BOOL isLatest = (i == shown - 1);
         int ow = (d->warrior >= 0 && d->warrior < _programCount) ? d->warrior : 0;
 
@@ -925,7 +1062,7 @@ static int cwDrawWrapped(NSString *s, CGFloat x, CGFloat yTop, CGFloat w,
                isLatest ? @"▶" : @" ", rep, d->lastCycle,
                (d->warrior >= 0 && d->warrior < _programCount) ? _programs[d->warrior].name : "---",
                d->addr, d->text];
-        cwText(line, x + (compact ? 8 : 10), ry, bounds, fontSize,
+        cwTextFit(line, x + (compact ? 8 : 10), ry, w - (compact ? 16 : 20), bounds, fontSize,
                isLatest ? cwWarriorNS(ow, 1.0) : cwNS(0.62, 0.76, 0.70, 0.84), isLatest);
     }
 
@@ -934,18 +1071,21 @@ static int cwDrawWrapped(NSString *s, CGFloat x, CGFloat yTop, CGFloat w,
     int rep = cur ? cur->repeats : 0;
     const char *cn = NULL, *en = NULL;
     cwStepMeaning(op, rep, &cn, &en);
-    NSString *last = compact
-        ? [NSString stringWithFormat:@"周期 %06u · 合并 %u 步", _mars.cycle, _foldedSteps]
-        : [NSString stringWithFormat:@"合并 %u 步 · %@ / %@",
-           _foldedSteps,
-           [NSString stringWithUTF8String:cn], [NSString stringWithUTF8String:en]];
-    cwText(last, x + (compact ? 8 : 10), yTop + h - 23, bounds, compact ? 10.5 : 11.5,
-           cwNS(0.46, 0.86, 0.74, 0.92), NO);
+    NSString *cnStr = [NSString stringWithUTF8String:cn];
+    NSString *enStr = [NSString stringWithUTF8String:en];
 
-    if (!compact && h >= 180.0) {
+    if (compact) {
+        NSString *last = [NSString stringWithFormat:@"周期 %06u · 合并 %u 步",
+                          _mars.cycle, _foldedSteps];
+        cwTextFit(last, x + 8, yTop + h - 22, w - 16, bounds, 10.5,
+                  cwNS(0.46, 0.86, 0.74, 0.92), NO);
+        return;
+    }
+
+    if (showFoot) {
         CGColorRef sep = cwCG(0.24, 0.52, 0.44, 0.35);
         CGContextSetFillColorWithColor(ctx, sep);
-        CGContextFillRect(ctx, CGRectMake(x + 10, bounds.size.height - (yTop + h - 48.0),
+        CGContextFillRect(ctx, CGRectMake(x + 10, bounds.size.height - (yTop + h - footH + 6.0),
                                           w - 20, 1.0));
         CGColorRelease(sep);
         int folds = _digestCount + (_currentValid ? 1 : 0);
@@ -955,8 +1095,19 @@ static int cwDrawWrapped(NSString *s, CGFloat x, CGFloat yTop, CGFloat w,
         NSString *stat = [NSString stringWithFormat:
             @"折叠 FOLD  %u 周期 → %d 条摘要  ·  压缩 %.0f%%",
             _foldedSteps, folds, ratio];
-        cwText(stat, x + 10, yTop + h - 44, bounds, 11.0,
-               cwNS(0.52, 0.72, 0.66, 0.90), NO);
+        cwTextFit(stat, x + 10, yTop + h - footH + 12.0, w - 20, bounds, 10.5,
+                  cwNS(0.52, 0.72, 0.66, 0.90), NO);
+        NSString *meanCN = [NSString stringWithFormat:@"合并 %u 步 · %@",
+                            _foldedSteps, cnStr];
+        cwTextFit(meanCN, x + 10, yTop + h - footH + 28.0, w - 20, bounds, 10.0,
+                  cwNS(0.46, 0.86, 0.74, 0.92), NO);
+        cwTextFit(enStr, x + 10, yTop + h - footH + 44.0, w - 20, bounds, 9.5,
+                  cwNS(0.44, 0.62, 0.68, 0.88), NO);
+    } else {
+        NSString *last = [NSString stringWithFormat:@"合并 %u 步 · %@",
+                          _foldedSteps, cnStr];
+        cwTextFit(last, x + 10, yTop + h - 22, w - 20, bounds, 10.5,
+                  cwNS(0.46, 0.86, 0.74, 0.92), NO);
     }
 }
 
@@ -975,7 +1126,9 @@ static int cwDrawWrapped(NSString *s, CGFloat x, CGFloat yTop, CGFloat w,
     CGFloat evCap = (h - 36.0) * (compact ? 0.34 : 0.36);
     int maxLines = (int)((evCap - 4.0) / lineH);
     if (maxLines < 1) maxLines = 1;
-    if (maxLines > (compact ? 3 : 8)) maxLines = compact ? 3 : 8;
+    /* Compact cards keep exactly one event row so the commentary card below
+       always has room for both languages. */
+    if (maxLines > (compact ? 1 : 8)) maxLines = compact ? 1 : 8;
 
     CWEvent picked[16];
     int np = 0;
@@ -1029,10 +1182,13 @@ static int cwDrawWrapped(NSString *s, CGFloat x, CGFloat yTop, CGFloat w,
     cwKeyText(_keyCardValid ? _keyCard.keyKind : 0, &label, &cn, &en);
     NSColor *headCol = _keyCardValid ? cwNS(0.98, 0.76, 0.36, 0.98)
                                      : cwNS(0.56, 0.86, 0.78, 0.92);
-    cwText([NSString stringWithUTF8String:label], x + 14, cy + 5, bounds,
+    NSString *head = [NSString stringWithUTF8String:label];
+    CGFloat headY = cy + (compact ? 4.0 : 5.0);
+    CGFloat headMaxW = frozen ? (w - 12 - 12 - 104) : (w - 12 - 12);
+    cwTextFit(head, x + 14, headY, headMaxW, bounds,
            compact ? 10.5 : 12.0, headCol, YES);
     if (frozen) {
-        cwText(@"❚❚ 定格 FREEZE", x + w - 118, cy + 5, bounds,
+        cwTextRight(@"❚❚ 定格 FREEZE", x + w - 12, headY, bounds,
                compact ? 9.0 : 10.5, cwNS(0.98, 0.72, 0.30, 0.98), YES);
     }
 
@@ -1044,22 +1200,36 @@ static int cwDrawWrapped(NSString *s, CGFloat x, CGFloat yTop, CGFloat w,
                          [NSString stringWithUTF8String:kWarriorCN[ow]],
                          _keyCard.firstCycle,
                          _keyCard.keyAddr >= 0 ? _keyCard.keyAddr : _keyCard.addr];
-        cwText(who, x + 14, cy + (compact ? 22 : 24), bounds,
-               compact ? 9.5 : 11.0, cwWarriorNS(ow, 0.96), NO);
+        cwTextFit(who, x + 14, cy + (compact ? 20.0 : 24.0), w - 28, bounds,
+               compact ? 9.0 : 11.0, cwWarriorNS(ow, 0.96), NO);
     }
 
-    CGFloat textY = cy + (compact ? 37 : 44);
-    cwDrawWrapped([NSString stringWithUTF8String:cn], x + 14, textY, w - 28,
-                  bounds, compact ? 10.0 : 11.5,
-                  cwNS(0.88, 0.94, 0.96, 0.96), 2);
-    cwDrawWrapped([NSString stringWithUTF8String:en], x + 14,
-                  textY + (compact ? 26 : 36), w - 28,
-                  bounds, compact ? 9.5 : 10.5,
-                  cwNS(0.60, 0.78, 0.86, 0.92), 2);
+    /* Wrap and clamp the explanation to the space actually left in the card,
+       so text never bleeds past the amber border on short panels. */
+    CGFloat textY = cy + (compact ? 33.0 : 44.0);
+    CGFloat cnFs = compact ? 9.5 : 11.5;
+    CGFloat enFs = compact ? 8.5 : 10.5;
+    CGFloat cnStep = cnFs + 4.0;
+    CGFloat enStep = enFs + 4.0;
+    BOOL showFoot = (!compact && ch >= 150.0);
+    CGFloat bodyBottom = cy + ch - (showFoot ? 50.0 : (compact ? 6.0 : 8.0));
+    CGFloat cnRoom = bodyBottom - textY;
+    int cnMax = (int)(cnRoom / cnStep);
+    if (cnMax < 1) cnMax = 1;
+    if (cnMax > 2) cnMax = 2;
+    int cnLines = cwDrawWrapped([NSString stringWithUTF8String:cn], x + 14, textY, w - 28,
+                  bounds, cnFs, cwNS(0.88, 0.94, 0.96, 0.96), cnMax);
+    CGFloat enY = textY + cnLines * cnStep + (compact ? 1.5 : 4.0);
+    int enMax = (int)((bodyBottom - enY) / enStep);
+    if (enMax > 2) enMax = 2;
+    if (enMax >= 1) {
+        cwDrawWrapped([NSString stringWithUTF8String:en], x + 14, enY, w - 28,
+                      bounds, enFs, cwNS(0.60, 0.78, 0.86, 0.92), enMax);
+    }
 
     /* On tall panels, anchor the trigger instruction and running totals at
        the bottom of the card so no dead space remains. */
-    if (!compact && ch >= 150.0) {
+    if (showFoot) {
         CGColorRef sep = cwCG(0.24, 0.52, 0.44, 0.35);
         CGContextSetFillColorWithColor(ctx, sep);
         CGContextFillRect(ctx, CGRectMake(x + 14, bounds.size.height - (cy + ch - 48.0),
@@ -1068,14 +1238,14 @@ static int cwDrawWrapped(NSString *s, CGFloat x, CGFloat yTop, CGFloat w,
         if (_keyCardValid) {
             NSString *trig = [NSString stringWithFormat:@"触发指令 TRIGGER  0x%04X  %s",
                               _keyCard.addr, _keyCard.text];
-            cwText(trig, x + 14, cy + ch - 40, bounds, 11.0,
+            cwTextFit(trig, x + 14, cy + ch - 40, w - 28, bounds, 11.0,
                    cwNS(0.74, 0.90, 0.84, 0.92), NO);
         }
         NSString *tot = [NSString stringWithFormat:
             @"累计 TOTAL  写入 WR %u · 投弹 BOMB %u · 击杀 KILL %u · 分裂 SPL %u",
             _mars.total_writes, _mars.total_bombs,
             _mars.total_kills, _mars.total_splits];
-        cwText(tot, x + 14, cy + ch - 22, bounds, 10.0,
+        cwTextFit(tot, x + 14, cy + ch - 22, w - 28, bounds, 10.0,
                cwNS(0.50, 0.68, 0.62, 0.86), NO);
     }
 }
@@ -1158,11 +1328,14 @@ static int cwDrawWrapped(NSString *s, CGFloat x, CGFloat yTop, CGFloat w,
 
     /* Top HUD */
     if (wide) {
-        cwText(@"CORE WAR  //  MARS ARENA  ·  磁芯大战", pad, 12, bounds, 20.0,
-               cwNS(0.62, 0.90, 0.82, 0.98), YES);
-        cwText([NSString stringWithFormat:@"ICWS'94  ·  8000 格环形核心 / RING  ·  磷光 CRT  ·  %@",
-                [NSString stringWithUTF8String:kPresetName[_preset]]], pad, 40, bounds, 11.5,
-               cwNS(0.46, 0.62, 0.56, 0.88), NO);
+        cwTextFit(@"CORE WAR  //  MARS ARENA  ·  磁芯大战", pad, 12,
+                  bounds.size.width - 2.0 * pad, bounds, 20.0,
+                  cwNS(0.62, 0.90, 0.82, 0.98), YES);
+        CGFloat statusX = sx - 300.0;
+        cwTextFit([NSString stringWithFormat:@"ICWS'94  ·  8000 格环形核心 / RING  ·  磷光 CRT  ·  %@",
+                [NSString stringWithUTF8String:kPresetName[_preset]]], pad, 40,
+                  statusX - pad - 12.0, bounds, 11.5,
+                  cwNS(0.46, 0.62, 0.56, 0.88), NO);
 
         BOOL holding = (_phase != CWPhaseLive);
         NSColor *statusCol = holding ? cwNS(0.96, 0.72, 0.32, 0.98)
@@ -1170,18 +1343,19 @@ static int cwDrawWrapped(NSString *s, CGFloat x, CGFloat yTop, CGFloat w,
         NSString *status = (_phase == CWPhaseKeyHold)
             ? @"❚❚ 关键点定格 / KEY POINT HOLD"
             : (holding ? @"❚❚ 讲解暂停 / ANALYSIS HOLD" : @"● 实时运行 / SIMULATION LIVE");
-        cwText(status, sx - 300, 16, bounds, 13.5, statusCol, YES);
+        cwTextFit(status, statusX, 16, bounds.size.width - statusX - 10.0, bounds,
+                  13.5, statusCol, YES);
 
         NSString *stat = [NSString stringWithFormat:@"周期 CYC %06u  回合 RD %04u  %u 周期/秒",
-                          _mars.cycle, _mars.round, (unsigned)_speed];
-        cwText(stat, sx - 300, 40, bounds, 10.5,
+                          _mars.cycle, _mars.round, (unsigned)(_speed + 0.5)];
+        cwTextFit(stat, statusX, 40, bounds.size.width - statusX - 10.0, bounds, 10.5,
                cwNS(0.55, 0.70, 0.66, 0.88), NO);
     } else {
-        cwText(@"CORE WAR // 磁芯大战", pad, 5, bounds, 12.5,
+        cwTextFit(@"CORE WAR // 磁芯大战", pad, 5, bounds.size.width * 0.62, bounds, 12.5,
                cwNS(0.62, 0.90, 0.82, 0.95), YES);
         NSString *st = [NSString stringWithFormat:@"%06u · %u 周期/秒",
-                        _mars.cycle, (unsigned)_speed];
-        cwText(st, bounds.size.width - pad - 140, 6, bounds, 10.5,
+                        _mars.cycle, (unsigned)(_speed + 0.5)];
+        cwTextRight(st, bounds.size.width - pad, 6, bounds, 10.5,
                cwNS(0.52, 0.72, 0.64, 0.88), NO);
     }
 
@@ -1386,30 +1560,35 @@ static int cwDrawWrapped(NSString *s, CGFloat x, CGFloat yTop, CGFloat w,
                       w:bounds.size.width - 2.0 * pad
                  compact:!wide];
 
-    /* Bottom principle / counters bar */
+    /* Bottom principle / counters bar (counters right-aligned, principle
+       text truncated to the space left of them so they never collide). */
     {
         const CWPrinciple *pr = &kPrinciples[_principleIndex];
         if (wide) {
-            NSString *bar = [NSString stringWithFormat:@"原理 PRINCIPLE %02d/%02d  %s   ·   %@",
-                             _principleIndex + 1, kNumPrinciples, pr->code,
-                             [NSString stringWithUTF8String:pr->line1]];
-            cwText(bar, pad, bounds.size.height - 24, bounds, 11.5,
-                   cwNS(0.52, 0.82, 0.74, 0.92), NO);
             NSString *cnt = [NSString stringWithFormat:@"写入 WR %u   投弹 BOMB %u   击杀 KILL %u   分裂 SPL %u",
                              _mars.total_writes, _mars.total_bombs,
                              _mars.total_kills, _mars.total_splits];
-            cwText(cnt, sx - 430, bounds.size.height - 24, bounds, 11.5,
+            CGFloat cntW = cwTextWidth(cnt, 11.5, NO);
+            cwTextRight(cnt, bounds.size.width - pad, bounds.size.height - 24, bounds, 11.5,
                    cwNS(0.48, 0.64, 0.58, 0.85), NO);
+            NSString *bar = [NSString stringWithFormat:@"原理 PRINCIPLE %02d/%02d  %s   ·   %@",
+                             _principleIndex + 1, kNumPrinciples, pr->code,
+                             [NSString stringWithUTF8String:pr->line1]];
+            CGFloat barMaxW = bounds.size.width - 2.0 * pad - cntW - 20.0;
+            cwTextFit(bar, pad, bounds.size.height - 24, barMaxW, bounds, 11.5,
+                   cwNS(0.52, 0.82, 0.74, 0.92), NO);
         } else {
+            NSString *cnt = [NSString stringWithFormat:@"写入 WR %u  击杀 KILL %u",
+                             _mars.total_writes, _mars.total_kills];
+            CGFloat cntW = cwTextWidth(cnt, 10.5, NO);
+            cwTextRight(cnt, bounds.size.width - pad, bounds.size.height - 23, bounds, 10.5,
+                   cwNS(0.48, 0.64, 0.58, 0.85), NO);
             NSString *bar = [NSString stringWithFormat:@"原理 %02d/%02d  %@",
                              _principleIndex + 1, kNumPrinciples,
                              [NSString stringWithUTF8String:pr->code]];
-            cwText(bar, pad, bounds.size.height - 23, bounds, 10.5,
+            cwTextFit(bar, pad, bounds.size.height - 23,
+                      bounds.size.width - 2.0 * pad - cntW - 12.0, bounds, 10.5,
                    cwNS(0.52, 0.82, 0.74, 0.92), NO);
-            NSString *cnt = [NSString stringWithFormat:@"写入 WR %u  击杀 KILL %u",
-                             _mars.total_writes, _mars.total_kills];
-            cwText(cnt, bounds.size.width - pad - 140, bounds.size.height - 23, bounds, 10.5,
-                   cwNS(0.48, 0.64, 0.58, 0.85), NO);
         }
     }
 
@@ -1468,7 +1647,7 @@ static int cwDrawWrapped(NSString *s, CGFloat x, CGFloat yTop, CGFloat w,
 
     NSButton *autoP = [[NSButton alloc] initWithFrame:NSMakeRect(20, 152, 520, 22)];
     [autoP setButtonType:NSButtonTypeSwitch];
-    [autoP setTitle:@"Auto analysis pause (principle showcase) / 自动暂停讲解"];
+    [autoP setTitle:@"Auto principle pause (off = run through) / 自动原理暂停（关=连续运行）"];
     [autoP setState:_autoPause ? NSControlStateValueOn : NSControlStateValueOff];
     [autoP setTarget:self]; [autoP setAction:@selector(autoPauseChanged:)];
     [v addSubview:autoP];

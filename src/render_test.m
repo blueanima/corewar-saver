@@ -27,13 +27,23 @@ static void cwSavePNG(NSView *view, NSString *outPath)
 }
 
 /* Advance the simulation past repeated executions so folded counts and
-   tactical commentary are populated; skip key-point freezes while stepping. */
+   tactical commentary are populated; fast-forward key-point freezes. */
 static void cwRun(CoreWarView *view, int frames)
 {
     for (int i = 0; i < frames; i++) {
         [view animateOneFrame];
-        if ([[view valueForKey:@"_phase"] intValue] != CWPhaseLive)
+        int phase = [[view valueForKey:@"_phase"] intValue];
+        double now = [NSDate timeIntervalSinceReferenceDate];
+        if (phase == CWPhaseKeyHold) {
+            [view setValue:@(now + 3.2) forKey:@"_nextKeyAllowed"];
             [view setValue:@(CWPhaseLive) forKey:@"_phase"];
+        } else if (phase == CWPhaseRoundHold) {
+            [view setValue:@(now - 1.0) forKey:@"_holdUntil"];
+            [view animateOneFrame];
+        } else if (phase == CWPhaseAutoHold) {
+            [view setValue:@(now - 1.0) forKey:@"_phaseUntil"];
+            [view animateOneFrame];
+        }
     }
 }
 
@@ -70,6 +80,11 @@ int main(int argc, char **argv)
         [view setFrame:NSMakeRect(0, 0, 420, 800)];
         cwRun(view, 3600);
         cwSavePNG(view, [dir stringByAppendingPathComponent:@"preview-compact.png"]);
+
+        [view setValue:@(CWPhaseKeyHold) forKey:@"_phase"];
+        [view setValue:@([NSDate timeIntervalSinceReferenceDate] + 2.4)
+                forKey:@"_keyUntil"];
+        cwSavePNG(view, [dir stringByAppendingPathComponent:@"preview-compact-key.png"]);
 
         [view setValue:@(CWPhaseAutoHold) forKey:@"_phase"];
         [view setValue:@([NSDate timeIntervalSinceReferenceDate] + 2.4)
