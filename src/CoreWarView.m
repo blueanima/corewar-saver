@@ -429,6 +429,74 @@ static const char *cwOpHint(CWOpcode op)
     CGColorRelease(bfg);
 }
 
+/* ---------- bilingual visual legend ---------- */
+
+- (void)drawLegendBar:(CGContextRef)ctx bounds:(NSRect)bounds
+                   x:(CGFloat)x yTop:(CGFloat)yTop w:(CGFloat)w
+              compact:(BOOL)compact
+{
+    CGFloat h = compact ? 62.0 : 32.0;
+    CGRect r = CGRectMake(x, bounds.size.height - yTop - h, w, h);
+    CGColorRef bg = cwCG(0.022, 0.045, 0.044, 0.88);
+    CGContextSetFillColorWithColor(ctx, bg);
+    CGContextFillRect(ctx, r);
+    CGColorRelease(bg);
+    CGColorRef edge = cwCG(0.20, 0.54, 0.46, 0.42);
+    CGContextSetStrokeColorWithColor(ctx, edge);
+    CGContextSetLineWidth(ctx, 1.0);
+    CGContextStrokeRect(ctx, r);
+    CGColorRelease(edge);
+
+    if (compact) {
+        cwText(@"图例 LEGEND  ● 进程 PROC  ▣ DAT 炸弹 BOMB  亮=新 NEW",
+               x + 10.0, yTop + 5.0, bounds, 10.0,
+               cwNS(0.62, 0.82, 0.76, 0.94), NO);
+        for (int i = 0; i < _programCount; i++) {
+            int owner = kPresetIdx[_preset][i];
+            int row = i / 3, col = i % 3;
+            CGFloat cx = x + 10.0 + col * 124.0;
+            CGFloat cy = yTop + 24.0 + row * 18.0;
+            CGColorRef c = cwCG(kWarriorRGB[owner][0], kWarriorRGB[owner][1],
+                                kWarriorRGB[owner][2], 0.96);
+            CGContextSetFillColorWithColor(ctx, c);
+            CGContextFillRect(ctx, CGRectMake(cx, bounds.size.height - cy - 9.0, 8, 8));
+            CGColorRelease(c);
+            NSString *nm = [NSString stringWithFormat:@"%s %@",
+                            _programs[i].name,
+                            [NSString stringWithUTF8String:kWarriorCN[owner]]];
+            cwText(nm, cx + 12.0, cy, bounds, 10.0,
+                   cwWarriorNS(owner, 0.96), YES);
+        }
+        return;
+    }
+
+    CGFloat sw = 10.0;
+    CGFloat cy = yTop + 10.0;
+    CGFloat cx = x + 10.0;
+    cwText(@"图例 LEGEND", cx, cy, bounds, 11.0,
+           cwNS(0.56, 0.86, 0.78, 0.96), YES);
+    cx += 84.0;
+
+    for (int i = 0; i < _programCount; i++) {
+        int owner = kPresetIdx[_preset][i];
+        CGColorRef col = cwCG(kWarriorRGB[owner][0], kWarriorRGB[owner][1],
+                              kWarriorRGB[owner][2], 0.96);
+        CGContextSetFillColorWithColor(ctx, col);
+        CGContextFillRect(ctx, CGRectMake(cx, bounds.size.height - cy - sw - 1.0, sw, sw));
+        CGColorRelease(col);
+        NSString *nm = [NSString stringWithFormat:@"%s %@",
+                        _programs[i].name,
+                        [NSString stringWithUTF8String:kWarriorCN[owner]]];
+        cwText(nm, cx + sw + 4.0, cy, bounds, 11.0,
+               cwWarriorNS(owner, 0.96), YES);
+        cx += 106.0;
+    }
+
+    cwText(@"● 进程 PROC   ▣ DAT 炸弹 BOMB   ■ 起点 START   亮→暗 新→旧 NEW→OLD",
+           cx + 14.0, cy, bounds, 11.0,
+           cwNS(0.62, 0.80, 0.74, 0.92), NO);
+}
+
 /* ---------- right-hand telemetry panels ---------- */
 
 - (void)drawRingPanel:(CGContextRef)ctx bounds:(NSRect)bounds
@@ -438,7 +506,7 @@ static const char *cwOpHint(CWOpcode op)
     cwPanel(ctx, bounds, x, yTop, w, h,
             compact ? @"RING  /  环形核心" : @"RING TOPOLOGY  /  环形核心");
 
-    CGFloat R = compact ? MIN(32.0, (h - 90.0) * 0.5)
+    CGFloat R = compact ? MIN(24.0, (h - 106.0) * 0.5)
                         : MIN(62.0, (h - 48.0) * 0.5);
     CGFloat cx = compact ? x + w * 0.5 : x + 20.0 + R + 8.0;
     CGFloat cyTop = compact ? yTop + 30.0 + R : yTop + 26.0 + (h - 26.0) * 0.5;
@@ -734,7 +802,7 @@ static const char *cwOpHint(CWOpcode op)
                  bounds.size.width / MAX(1.0, bounds.size.height) >= 1.15);
     CGFloat pad = wide ? 20.0 : 12.0;
     CGFloat topHUD = wide ? 62.0 : 28.0;
-    CGFloat bottomBar = wide ? 48.0 : 30.0;
+    CGFloat bottomBar = wide ? 70.0 : 92.0;
     CGFloat colGap = wide ? 24.0 : 10.0;
     CGFloat sideW = 0.0, sx = 0.0, ox = 0.0, oy = 0.0, cell = 0.0;
     CGFloat arenaW = 0.0, arenaH = 0.0, gridW = 0.0, gridH = 0.0, gridYTop = 0.0;
@@ -960,7 +1028,7 @@ static const char *cwOpHint(CWOpcode op)
     /* Telemetry: full-height right column (wide) or 2x2 compact grid (narrow) */
     if (wide && sideW > 0) {
         CGFloat gap = 10.0;
-        CGFloat avail = bounds.size.height - 24.0 - 3.0 * gap;
+        CGFloat avail = bounds.size.height - bottomBar - 12.0 - 3.0 * gap;
         CGFloat ringH = cw_clamp(avail * 0.20, 140.0, 178.0);
         CGFloat warH = 34.0 + _programCount * 34.0;
         CGFloat minRest = 240.0;
@@ -991,6 +1059,12 @@ static const char *cwOpHint(CWOpcode op)
         [self drawEventPanel:ctx bounds:bounds x:x1 yTop:y1 w:compactColW h:compactRowH compact:YES];
     }
 
+    /* Bilingual visual legend above the bottom principle / counters bar */
+    [self drawLegendBar:ctx bounds:bounds x:pad
+                  yTop:bounds.size.height - (wide ? 64.0 : 86.0)
+                      w:bounds.size.width - 2.0 * pad
+                 compact:!wide];
+
     /* Bottom principle / counters bar */
     {
         const CWPrinciple *pr = &kPrinciples[_principleIndex];
@@ -998,12 +1072,12 @@ static const char *cwOpHint(CWOpcode op)
             NSString *bar = [NSString stringWithFormat:@"原理 PRINCIPLE %02d/%02d  %s   ·   %@",
                              _principleIndex + 1, kNumPrinciples, pr->code,
                              [NSString stringWithUTF8String:pr->line1]];
-            cwText(bar, pad, bounds.size.height - 33, bounds, 11.5,
+            cwText(bar, pad, bounds.size.height - 24, bounds, 11.5,
                    cwNS(0.52, 0.82, 0.74, 0.92), NO);
             NSString *cnt = [NSString stringWithFormat:@"写入 WR %u   投弹 BOMB %u   击杀 KILL %u   分裂 SPL %u",
                              _mars.total_writes, _mars.total_bombs,
                              _mars.total_kills, _mars.total_splits];
-            cwText(cnt, sx - 430, bounds.size.height - 33, bounds, 11.5,
+            cwText(cnt, sx - 430, bounds.size.height - 24, bounds, 11.5,
                    cwNS(0.48, 0.64, 0.58, 0.85), NO);
         } else {
             NSString *bar = [NSString stringWithFormat:@"原理 %02d/%02d  %@",

@@ -27,9 +27,9 @@ macOS 12+ / Apple Silicon (arm64). Zero third-party dependencies — self-contai
 
 ## 截图 / Screenshots
 
-宽屏运行态：左侧核心战场，右侧环形拓扑 / 战士状态 / 指令追踪 / 内存事件。
+宽屏运行态：左侧核心战场，右侧环形拓扑 / 战士状态 / 指令追踪 / 内存事件，底部为中英双语图例（战士颜色、进程白点、DAT 炸弹红闪、亮度衰减、起点方块）。
 
-Wide live view: core arena on the left, ring topology / warrior telemetry / execution trace / event stream on the right.
+Wide live view: core arena on the left, ring topology / warrior telemetry / execution trace / event stream on the right, with a bilingual legend along the bottom (warrior colours, white process pointer, red DAT bomb flash, brightness decay, start square).
 
 ![宽屏运行 / Wide live](docs/screenshots/wide-live.png)
 
@@ -63,7 +63,7 @@ System Settings cover thumbnail, captured from a real running frame.
 - **六个经典战士 / Six classic warriors**：`imp` 小鬼、`dwarf` 矮人、`paper` 纸片、`stone` 石头、`scanner` 扫描器、`vampire` 吸血鬼；三组预设可切换。
 - **逐条指令追踪 / Real execution trace**：TRACE 显示实际执行过的周期、战士、地址与反汇编，默认 12 周期/秒，看得清每条命令。
 - **90 年代 CRT 质感 / 90s CRT phosphor**：P1 绿、琥珀、柔玫瑰配色，扫描线与边缘暗角，运行 18 秒 / 暂停 5.5 秒的讲解节奏可调。
-- **全界面中英双语 / Fully bilingual**：配置弹框、HUD、四个遥测面板、讲解卡片、事件类型与指令提示全部中英对照（Redcode 指令保留原语法）。
+- **全界面中英双语 / Fully bilingual**：配置弹框、HUD、四个遥测面板、图例、讲解卡片、事件类型与指令提示全部中英对照（Redcode 指令保留原语法）。
 
 ## 配置项 / Options
 
