@@ -6,11 +6,11 @@ Idle the desktop into an 8000-cell circular MARS arena where six Redcode warrior
 
 **[下载最新版 / Download latest](https://github.com/blueanima/corewar-saver/releases/latest)**
 ·
-**[CoreWar.saver.zip](https://github.com/blueanima/corewar-saver/releases/download/v1.0.0/CoreWar.saver.zip)**
+**[CoreWar.saver.zip](https://github.com/blueanima/corewar-saver/releases/download/v1.1.0/CoreWar.saver.zip)**
 
-macOS 12+ / Apple Silicon（arm64）。无需第三方依赖，内置 C 语言 MARS 引擎与原生 `ScreenSaverView`。
+macOS 14.0+ / Apple Silicon（arm64）。无需第三方依赖，内置 C 语言 MARS 引擎与原生 `ScreenSaverView`。
 
-macOS 12+ / Apple Silicon (arm64). Zero third-party dependencies — self-contained C MARS engine plus a native `ScreenSaverView`.
+macOS 14.0+ / Apple Silicon (arm64). Zero third-party dependencies — self-contained C MARS engine plus a native `ScreenSaverView`.
 
 ## 安装 / Install
 
@@ -27,9 +27,9 @@ macOS 12+ / Apple Silicon (arm64). Zero third-party dependencies — self-contai
 
 ## 截图 / Screenshots
 
-宽屏运行态：左侧核心战场（左下角常驻「当前步骤」解读卡），右侧环形拓扑 / 战士状态 / 步骤摘要（重复折叠为 `×N`）/ 关键事件与解说，底部为中英双语图例（战士颜色、进程白点、DAT 炸弹红闪、亮度衰减、起点方块）。
+宽屏运行态：左侧核心战场（读射线画出谁在读哪一格、进程丝线描出指令指针轨迹，左下角常驻「当前步骤」解读卡），右侧环形拓扑 / 战士状态 / 步骤摘要（重复折叠为 `×N`）/ 关键事件与解说，底部为中英双语图例（战士颜色、进程白点、DAT 炸弹红闪、亮度衰减、起点方块）。
 
-Wide live view: core arena on the left with a live "Now Executing" readout in its lower-left corner, ring topology / warrior telemetry / folded step digest (`×N` repeats merged) / key events with commentary on the right, plus a bilingual legend along the bottom.
+Wide live view: core arena on the left (read rays show which cell each process reads, filaments trace instruction-pointer paths, with a live "Now Executing" readout in its lower-left corner), ring topology / warrior telemetry / folded step digest (`×N` repeats merged) / key events with commentary on the right, plus a bilingual legend along the bottom.
 
 ![宽屏运行 / Wide live](docs/screenshots/wide-live.png)
 
@@ -70,7 +70,8 @@ System Settings cover thumbnail, captured from a real running frame.
 - **重复自动合并 / Folded step digest**：默认 24 周期/秒运行，连续相同的指令自动折叠成一条并显示 `×N` 重复次数；左下角常驻「当前步骤」卡显示正在执行的 Redcode 与中英含义，不刷屏。
 - **只在关键步骤定格 / Freeze only on key points**：冷却窗口内按优先级（击杀 > 扫描命中 > 分裂 > 投弹）挑一个事件定格 3.2 秒，两次定格之间至少连跑 4.5 秒；事件面板下半部的中英解说卡解释「发生了什么、后果是什么」，其余步骤全部直接跑过。
 - **步骤摘要 / STEP DIGEST**：显示最近折叠后的周期、战士、地址与反汇编，底部固定统计折叠率与指令含义，文字自动截断不重叠。
-- **90 年代 CRT 质感 / 90s CRT phosphor**：P1 绿、琥珀、柔玫瑰配色，扫描线与边缘暗角；可选的自动原理暂停（3–30 秒运行 / 1.5–10 秒暂停）默认关闭。
+- **读射线与进程丝线 / X-ray core**：独立只读事件环记录 A/B 读地址，扫描读画虚线弧与目标环、进程指针连成渐隐丝线；不改引擎数值行为（Read rays & process filaments, engine values untouched）。
+- **真磷光 CRT / Metal phosphor CRT**：Metal 单 pass 做磷光余晖累积、玻璃曲率、RGB 微色散、辉光与扫描线荫罩；P1 绿、琥珀、柔玫瑰配色；可选的自动原理暂停（3–30 秒运行 / 1.5–10 秒暂停）默认关闭。
 - **全界面中英双语 / Fully bilingual**：配置弹框、HUD、四个遥测面板、图例、讲解卡片、事件类型与指令提示全部中英对照（Redcode 指令保留原语法）。
 
 ## 配置项 / Options
@@ -94,6 +95,7 @@ Requires Xcode Command Line Tools (`clang`, `codesign`, `iconutil`).
 ./build.sh --help       # 查看全部参数 / show all options
 ./build.sh              # 编译到 build/CoreWar.saver / build the bundle
 ./build.sh --render     # 渲染预览并生成缩略图与图标 / render previews, thumbnail & icon
+./build.sh --proto-render  # 四模式同种子回归对比图 / A/B regression comparison shots
 ./build.sh --install    # 构建、生成图标并安装到 ~/Library/Screen Savers/
 ./build.sh --verify     # 验证已安装 bundle / verify installed bundle
 ./build.sh --run --fullscreen   # 原生全屏运行器，空格暂停/继续 / live fullscreen runner
@@ -113,6 +115,8 @@ clang -std=gnu11 -O2 -Wall -Wextra src/mars.c src/test_mars.c -o build/test_mars
 ```text
 src/mars.h, src/mars.c        Redcode 编译与 MARS 引擎 / Redcode compiler & MARS engine
 src/CoreWarView.h, .m         ScreenSaverView、渲染、双语 UI / view, rendering, bilingual UI
+src/crt_pass.h, .m            Metal 单 pass 磷光光学 / Metal single-pass phosphor optic
+src/proto_render.m            四模式回归对比渲染 / A/B regression renderer
 src/Info.plist                bundle 元数据与图标 / bundle metadata & icon
 src/render_test.m             多尺寸预览渲染 / multi-size preview renderer
 src/verify.m                  安装后验证 / installed-bundle verification

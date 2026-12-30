@@ -1,6 +1,6 @@
 #!/bin/bash
 # Build, install and preview the Core War macOS screensaver.
-# Usage: ./build.sh [--help | --install | --verify | --render | --clean]
+# Usage: ./build.sh [--help | --install | --verify | --render | --proto-render | --clean]
 
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")" && pwd)"
@@ -17,6 +17,9 @@ Usage:
   ./build.sh --install    Build and install into ~/Library/Screen Savers/
   ./build.sh --render     Render wide (1440x900) and narrow (420x800) previews
                           and generate thumbnail.png / thumbnail@2x.png / icon.icns
+  ./build.sh --proto-render
+                          A/B regression: render base / xray / crt / both
+                          same-seed comparison shots into build/proto/
   ./build.sh --run        Build and launch live preview (pass --fullscreen / --seconds N)
   ./build.sh --verify     Load installed .saver and verify principal class
   ./build.sh --clean      Remove build artifacts
@@ -43,8 +46,8 @@ build() {
         -fobjc-arc -fmodules -bundle \
         -arch arm64 \
         -isysroot "$(xcrun --show-sdk-path)" \
-        -framework Cocoa -framework ScreenSaver -framework CoreGraphics \
-        "$SRC/mars.c" "$SRC/CoreWarView.m" \
+        -framework Cocoa -framework ScreenSaver -framework CoreGraphics -framework Metal \
+        "$SRC/mars.c" "$SRC/CoreWarView.m" "$SRC/crt_pass.m" \
         -o "$BUNDLE/Contents/MacOS/Core War"
     cp "$SRC/Info.plist" "$BUNDLE/Contents/Info.plist"
     codesign --force --deep -s - "$BUNDLE" >/dev/null 2>&1 || true
@@ -54,8 +57,8 @@ build() {
 render_preview_only() {
     clang -std=gnu11 -O2 -fobjc-arc -fmodules \
         -isysroot "$(xcrun --show-sdk-path)" \
-        -framework Cocoa -framework ScreenSaver -framework CoreGraphics \
-        "$SRC/mars.c" "$SRC/CoreWarView.m" "$SRC/render_test.m" \
+        -framework Cocoa -framework ScreenSaver -framework CoreGraphics -framework Metal \
+        "$SRC/mars.c" "$SRC/CoreWarView.m" "$SRC/crt_pass.m" "$SRC/render_test.m" \
         -o "$BUILD/render_test"
     "$BUILD/render_test" "$BUILD"
 }
@@ -98,6 +101,15 @@ render() {
     make_assets
 }
 
+proto_render() {
+    clang -std=gnu11 -O2 -Wall -Wextra -fobjc-arc -fmodules \
+        -isysroot "$(xcrun --show-sdk-path)" \
+        -framework Cocoa -framework ScreenSaver -framework CoreGraphics -framework Metal \
+        "$SRC/mars.c" "$SRC/CoreWarView.m" "$SRC/crt_pass.m" "$SRC/proto_render.m" \
+        -o "$BUILD/proto_render"
+    "$BUILD/proto_render" "$BUILD/proto"
+}
+
 # macOS 26/27 caches legacy saver thumbnails in a per-user temp cache and
 # never refreshes an entry once created. If the cached tile is Apple's default
 # blue spiral (from an install before thumbnail.png existed), replace only
@@ -133,8 +145,8 @@ run_preview() {
     build
     clang -std=gnu11 -O2 -Wall -Wextra -fobjc-arc -fmodules \
         -isysroot "$(xcrun --show-sdk-path)" \
-        -framework Cocoa -framework ScreenSaver -framework CoreGraphics \
-        "$SRC/mars.c" "$SRC/CoreWarView.m" "$SRC/live_preview.m" \
+        -framework Cocoa -framework ScreenSaver -framework CoreGraphics -framework Metal \
+        "$SRC/mars.c" "$SRC/CoreWarView.m" "$SRC/crt_pass.m" "$SRC/live_preview.m" \
         -o "$BUILD/live_preview"
     shift || true
     "$BUILD/live_preview" "$@"
@@ -146,6 +158,7 @@ case "${1:-}" in
     --clean)   clean ;;
     --install) build; make_assets; mkdir -p "$HOME/Library/Screen Savers"; rm -rf "$HOME/Library/Screen Savers/CoreWar.saver"; cp -R "$BUNDLE" "$HOME/Library/Screen Savers/CoreWar.saver"; codesign --force --deep -s - "$HOME/Library/Screen Savers/CoreWar.saver" >/dev/null 2>&1 || true; refresh_host_thumbnail_cache; echo "Installed: $HOME/Library/Screen Savers/CoreWar.saver" ;;
     --render)  render ;;
+    --proto-render) proto_render ;;
     --run)     run_preview "$@" ;;
     "")        build ;;
     *)         echo "Unknown option: $1" >&2; help; exit 2 ;;

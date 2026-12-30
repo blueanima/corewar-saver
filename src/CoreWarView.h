@@ -59,6 +59,17 @@ typedef struct {
     BOOL _pendingValid;
     uint32_t _foldedSteps;
     int _pendingKeyKind;
+
+    /* Visual optic mode: 3 = X-ray core + Metal phosphor CRT (default).
+       CW_PROTO=base|xray|crt|both overrides for A/B regression renders.
+       No persisted defaults, no engine behaviour change. */
+    int _protoMode;
+    int _threadPos[256][10];
+    int _threadWarrior[256];
+    int _threadLen[256];
+    int _threadHead[256];
+@public
+    id _crtPass;                  /* CWCRTPass, created lazily when CRT is on */
 }
 - (IBAction)doneSheet:(id)sender;
 - (IBAction)restartBattle:(id)sender;

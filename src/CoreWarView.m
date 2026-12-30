@@ -1,5 +1,9 @@
 #import "CoreWarView.h"
+#import "crt_pass.h"
 #import <CoreGraphics/CoreGraphics.h>
+#import <stdlib.h>
+#import <string.h>
+#import <math.h>
 
 #define kCols 100
 #define kRows 80
@@ -403,7 +407,15 @@ static int cwDrawWrapped(NSString *s, CGFloat x, CGFloat yTop, CGFloat w,
         _nextKeyAllowed = [NSDate timeIntervalSinceReferenceDate] + kKeyGapDefault;
         _pendingValid = NO;
         [self setupPrograms];
-        cw_init(&_mars, (uint64_t)time(NULL) ^ 0x5A17C0DEULL);
+        _protoMode = 3; /* X-ray core + Metal phosphor CRT */
+        const char *proto = getenv("CW_PROTO");
+        if (proto && !strcasecmp(proto, "base")) _protoMode = 0;
+        else if (proto && !strcasecmp(proto, "xray")) _protoMode = 1;
+        else if (proto && !strcasecmp(proto, "crt")) _protoMode = 2;
+        uint64_t seed = (uint64_t)time(NULL) ^ 0x5A17C0DEULL;
+        const char *seedEnv = getenv("CW_SEED");
+        if (seedEnv && *seedEnv) seed = strtoull(seedEnv, NULL, 0);
+        cw_init(&_mars, seed);
         _mars.max_cycles = 18000;
         cw_new_round(&_mars, _programs, _programCount);
     }
@@ -634,6 +646,19 @@ static int cwDrawWrapped(NSString *s, CGFloat x, CGFloat yTop, CGFloat w,
         }
     }
     _scanPhase = fmod(_scanPhase + 0.0020, 1.0);
+    if (_protoMode & 1) {
+        /* Sample per-process instruction-pointer trails for the X-ray view. */
+        int shown = _mars.pnprocs < 160 ? _mars.pnprocs : 160;
+        for (int k = 0; k < shown; k++) {
+            CWProcess p = _mars.procs[(_mars.phead + k) % CW_MAX_PROCESSES];
+            int pid = p.pid;
+            if (pid < 0 || pid >= 256) continue;
+            _threadPos[pid][_threadHead[pid]] = p.pc;
+            _threadHead[pid] = (_threadHead[pid] + 1) % 10;
+            if (_threadLen[pid] < 10) _threadLen[pid]++;
+            _threadWarrior[pid] = p.warrior;
+        }
+    }
     [self setNeedsDisplay:YES];
 }
 
@@ -644,6 +669,97 @@ static int cwDrawWrapped(NSString *s, CGFloat x, CGFloat yTop, CGFloat w,
     CGFloat g = 0.045 + b * (kWarriorRGB[owner][1] - 0.045);
     CGFloat bl = 0.075 + b * (kWarriorRGB[owner][2] - 0.075);
     return CGColorCreateGenericRGB(r, g, bl, 0.96);
+}
+
+/* ---------- X-ray core: read rays + process filaments ---------- */
+
+static inline CGFloat cwCellCenterX(CGFloat ox, CGFloat cell, int i)
+{
+    return ox + (i % kCols) * cell + cell * 0.5;
+}
+
+static inline CGFloat cwCellCenterY(CGFloat oy, CGFloat cell, int i)
+{
+    return oy + (kRows - 1 - i / kCols) * cell + cell * 0.5;
+}
+
+- (void)drawXRay:(CGContextRef)ctx
+              ox:(CGFloat)ox oy:(CGFloat)oy cell:(CGFloat)cell
+{
+    if (cell < 2.0) return;
+    CGContextSaveGState(ctx);
+    CGContextSetLineCap(ctx, kCGLineCapRound);
+
+    /* 1. Read rays: who read whom, curving gently across the shared core. */
+    int maxAge = (_phase == CWPhaseLive) ? 42 : 80;
+    int limit = (_phase == CWPhaseLive) ? 64 : 96;
+    int shown = 0;
+    for (int k = 1; k <= _mars.rdcount && shown < limit; k++) {
+        CWReadEvent *r = &_mars.reads[(_mars.rdhead - k + CW_MAX_READS) % CW_MAX_READS];
+        double age = (double)(_mars.cycle - r->cycle);
+        if (age < 0 || age > maxAge) continue;
+        if (r->warrior < 0 || r->warrior >= _programCount) continue;
+        if (r->pc == r->addr || r->pc < 0 || r->addr < 0) continue;
+        shown++;
+        CGFloat x1 = cwCellCenterX(ox, cell, r->pc);
+        CGFloat y1 = cwCellCenterY(oy, cell, r->pc);
+        CGFloat x2 = cwCellCenterX(ox, cell, r->addr);
+        CGFloat y2 = cwCellCenterY(oy, cell, r->addr);
+        CGFloat dx = x2 - x1, dy = y2 - y1;
+        CGFloat dist = hypot(dx, dy);
+        int scan = (r->op == CW_CMP || r->op == CW_SNE || r->op == CW_SLT);
+        CGFloat fade = exp(-age / (scan ? 16.0 : 11.0));
+        CGFloat alpha = (scan ? 0.14 : 0.08) + fade * (scan ? 0.56 : 0.36);
+        CGColorRef ray = cwCG(kWarriorRGB[r->warrior][0],
+                              kWarriorRGB[r->warrior][1],
+                              kWarriorRGB[r->warrior][2], alpha);
+        CGContextSetStrokeColorWithColor(ctx, ray);
+        CGContextSetLineWidth(ctx, scan ? 1.1 : 0.8);
+        if (dist >= cell * 0.8) {
+            if (scan) CGContextSetLineDash(ctx, 0, (const CGFloat[]){ 3.0, 3.0 }, 2);
+            CGContextBeginPath(ctx);
+            CGContextMoveToPoint(ctx, x1, y1);
+            CGFloat bend = cw_clamp(dist * 0.09, 4.0, 42.0) * (r->is_b ? -1.0 : 1.0);
+            CGContextAddQuadCurveToPoint(ctx, (x1 + x2) * 0.5 - dy / dist * bend,
+                                         (y1 + y2) * 0.5 + dx / dist * bend, x2, y2);
+            CGContextStrokePath(ctx);
+            if (scan) CGContextSetLineDash(ctx, 0, NULL, 0);
+        }
+        CGContextSetLineWidth(ctx, 0.75);
+        CGContextStrokeEllipseInRect(ctx, CGRectMake(x2 - cell * 0.44, y2 - cell * 0.44,
+                                                     cell * 0.88, cell * 0.88));
+        CGColorRelease(ray);
+    }
+
+    /* 2. Process filaments: each pid's recent instruction-pointer trajectory. */
+    for (int pid = 0; pid < 256; pid++) {
+        int len = _threadLen[pid];
+        if (len < 2) continue;
+        int w = _threadWarrior[pid];
+        if (w < 0 || w >= _programCount) continue;
+        int prev = -1;
+        for (int k = len - 1; k >= 0; k--) {
+            int idx = (_threadHead[pid] - 1 - k + 10) % 10;
+            int addr = _threadPos[pid][idx];
+            if (addr < 0 || addr >= CW_CORESIZE) { prev = -1; continue; }
+            if (prev >= 0 && prev != addr) {
+                CGFloat t = (CGFloat)(len - k) / (CGFloat)len;
+                CGColorRef fil = cwCG(kWarriorRGB[w][0], kWarriorRGB[w][1],
+                                     kWarriorRGB[w][2], 0.08 + t * 0.58);
+                CGContextSetStrokeColorWithColor(ctx, fil);
+                CGContextSetLineWidth(ctx, 0.8 + t * 1.2);
+                CGContextBeginPath(ctx);
+                CGContextMoveToPoint(ctx, cwCellCenterX(ox, cell, prev),
+                                          cwCellCenterY(oy, cell, prev));
+                CGContextAddLineToPoint(ctx, cwCellCenterX(ox, cell, addr),
+                                             cwCellCenterY(oy, cell, addr));
+                CGContextStrokePath(ctx);
+                CGColorRelease(fil);
+            }
+            prev = addr;
+        }
+    }
+    CGContextRestoreGState(ctx);
 }
 
 /* ---------- principle showcase overlay ---------- */
@@ -1279,6 +1395,14 @@ static int cwDrawWrapped(NSString *s, CGFloat x, CGFloat yTop, CGFloat w,
     CGContextRef ctx = [[NSGraphicsContext currentContext] CGContext];
     if (!ctx) return;
 
+    /* Phosphor CRT: draw the arena into an offscreen bitmap so the Metal
+       optic can process it before compositing back onto the main context. */
+    BOOL crtOn = (_protoMode & 2) != 0;
+    NSBitmapImageRep *arenaRep = nil;
+    CGContextRef arenaCtx = ctx;
+    CGFloat arenaShiftX = 0.0, arenaShiftY = 0.0;
+    CGFloat arenaBmpW = 0.0, arenaBmpH = 0.0;
+
     /* Fine technical grid in background */
     CGColorRef micro = cwCG(0.14, 0.34, 0.32, 0.06);
     CGContextSetStrokeColorWithColor(ctx, micro);
@@ -1374,47 +1498,67 @@ static int cwDrawWrapped(NSString *s, CGFloat x, CGFloat yTop, CGFloat w,
 
     /* Arena backdrop (CGContext coordinates: oy = bottom of grid) */
     CGRect arenaCG = CGRectMake(ox - 4, oy - 4, gridW + 8, gridH + 8);
+    if (crtOn) {
+        arenaShiftX = ox - 4.0;
+        arenaShiftY = oy - 4.0;
+        arenaBmpW = ceil(gridW + 8.0);
+        arenaBmpH = ceil(gridH + 8.0);
+        arenaRep = [[NSBitmapImageRep alloc]
+            initWithBitmapDataPlanes:NULL
+                          pixelsWide:(NSInteger)arenaBmpW
+                          pixelsHigh:(NSInteger)arenaBmpH
+                       bitsPerSample:8
+                     samplesPerPixel:4
+                            hasAlpha:YES
+                            isPlanar:NO
+                      colorSpaceName:NSDeviceRGBColorSpace
+                         bytesPerRow:0
+                        bitsPerPixel:0];
+        NSGraphicsContext *arenaNS = [NSGraphicsContext graphicsContextWithBitmapImageRep:arenaRep];
+        arenaCtx = [arenaNS CGContext];
+        CGContextTranslateCTM(arenaCtx, -arenaShiftX, -arenaShiftY);
+    }
     CGColorRef arenaBg = cwCG(0.010, 0.020, 0.020, 0.94);
-    CGContextSetFillColorWithColor(ctx, arenaBg);
-    CGContextFillRect(ctx, arenaCG);
+    CGContextSetFillColorWithColor(arenaCtx, arenaBg);
+    CGContextFillRect(arenaCtx, arenaCG);
     CGColorRelease(arenaBg);
 
     CGColorRef frameCol = cwCG(0.26, 0.56, 0.48, 0.42);
-    CGContextSetStrokeColorWithColor(ctx, frameCol);
-    CGContextSetLineWidth(ctx, 1.0);
-    CGContextStrokeRect(ctx, arenaCG);
+    CGContextSetStrokeColorWithColor(arenaCtx, frameCol);
+    CGContextSetLineWidth(arenaCtx, 1.0);
+    CGContextStrokeRect(arenaCtx, arenaCG);
     CGColorRelease(frameCol);
-    cwCorners(ctx, bounds, ox - 4, gridYTop - 4, gridW + 8, gridH + 8, 14.0);
+    cwCorners(arenaCtx, bounds, ox - 4, gridYTop - 4, gridW + 8, gridH + 8, 14.0);
 
     /* Major cell grid lines every 10 cells */
     if (cell >= 4.0) {
         CGColorRef major = cwCG(0.20, 0.48, 0.42, 0.14);
-        CGContextSetStrokeColorWithColor(ctx, major);
-        CGContextSetLineWidth(ctx, 0.5);
-        CGContextBeginPath(ctx);
+        CGContextSetStrokeColorWithColor(arenaCtx, major);
+        CGContextSetLineWidth(arenaCtx, 0.5);
+        CGContextBeginPath(arenaCtx);
         for (int c = 0; c <= kCols; c += 10) {
             CGFloat gx = ox + c * cell;
-            CGContextMoveToPoint(ctx, gx, oy);
-            CGContextAddLineToPoint(ctx, gx, oy + gridH);
+            CGContextMoveToPoint(arenaCtx, gx, oy);
+            CGContextAddLineToPoint(arenaCtx, gx, oy + gridH);
         }
         for (int r = 0; r <= kRows; r += 10) {
             CGFloat gy = oy + r * cell;
-            CGContextMoveToPoint(ctx, ox, gy);
-            CGContextAddLineToPoint(ctx, ox + gridW, gy);
+            CGContextMoveToPoint(arenaCtx, ox, gy);
+            CGContextAddLineToPoint(arenaCtx, ox + gridW, gy);
         }
-        CGContextStrokePath(ctx);
+        CGContextStrokePath(arenaCtx);
         CGColorRelease(major);
     }
 
     /* Sweeping scanline across the core */
     CGFloat scanCGY = oy + gridH * (1.0 - _scanPhase);
     CGColorRef glow = cwCG(0.28, 0.76, 0.62, 0.045);
-    CGContextSetFillColorWithColor(ctx, glow);
-    CGContextFillRect(ctx, CGRectMake(ox, scanCGY - 18, gridW, 36));
+    CGContextSetFillColorWithColor(arenaCtx, glow);
+    CGContextFillRect(arenaCtx, CGRectMake(ox, scanCGY - 18, gridW, 36));
     CGColorRelease(glow);
     CGColorRef line = cwCG(0.38, 0.88, 0.70, 0.18);
-    CGContextSetFillColorWithColor(ctx, line);
-    CGContextFillRect(ctx, CGRectMake(ox, scanCGY, gridW, 1.0));
+    CGContextSetFillColorWithColor(arenaCtx, line);
+    CGContextFillRect(arenaCtx, CGRectMake(ox, scanCGY, gridW, 1.0));
     CGColorRelease(line);
 
     /* Bucket core cells by (owner, brightness, DAT-bomb flag) */
@@ -1466,8 +1610,8 @@ static int cwDrawWrapped(NSString *s, CGFloat x, CGFloat yTop, CGFloat w,
                 } else {
                     col = [self colorForOwner:w level:lv];
                 }
-                CGContextSetFillColorWithColor(ctx, col);
-                CGContextFillRects(ctx, buckets[w][lv][bomb], (size_t)n);
+                CGContextSetFillColorWithColor(arenaCtx, col);
+                CGContextFillRects(arenaCtx, buckets[w][lv][bomb], (size_t)n);
                 CGColorRelease(col);
             }
         }
@@ -1477,26 +1621,31 @@ static int cwDrawWrapped(NSString *s, CGFloat x, CGFloat yTop, CGFloat w,
     if (nfresh > 0) {
         CGColorRef gcol = cwCG(0.64, 0.96, 0.78, 0.95);
         CGColorRef gsh = cwCG(0.32, 0.88, 0.62, 0.65);
-        CGContextSetShadowWithColor(ctx, CGSizeMake(0, 0), 4.0, gsh);
-        CGContextSetFillColorWithColor(ctx, gcol);
+        CGContextSetShadowWithColor(arenaCtx, CGSizeMake(0, 0), 4.0, gsh);
+        CGContextSetFillColorWithColor(arenaCtx, gcol);
         for (int k = 0; k < nfresh; k++) {
             int i = fresh[k];
             int col = i % kCols, row = i / kCols;
             CGFloat s = MAX(1.5, cell * 0.36);
-            CGContextFillRect(ctx, CGRectMake(ox + col * cell + (cell - s) * 0.5,
-                                              oy + (kRows - 1 - row) * cell + (cell - s) * 0.5,
-                                              s, s));
+            CGContextFillRect(arenaCtx, CGRectMake(ox + col * cell + (cell - s) * 0.5,
+                                                   oy + (kRows - 1 - row) * cell + (cell - s) * 0.5,
+                                                   s, s));
         }
-        CGContextSetShadowWithColor(ctx, CGSizeZero, 0, NULL);
+        CGContextSetShadowWithColor(arenaCtx, CGSizeZero, 0, NULL);
         CGColorRelease(gsh);
         CGColorRelease(gcol);
+    }
+
+    /* X-ray core: read rays + process filaments sit under the pointers. */
+    if (_protoMode & 1) {
+        [self drawXRay:arenaCtx ox:ox oy:oy cell:cell];
     }
 
     /* Process heads (instruction pointers) */
     CGColorRef white = cwCG(1.0, 1.0, 1.0, 0.98);
     CGColorRef wsh = cwCG(0.60, 0.95, 1.00, 0.70);
-    CGContextSetShadowWithColor(ctx, CGSizeMake(0, 0), 3.0, wsh);
-    CGContextSetFillColorWithColor(ctx, white);
+    CGContextSetShadowWithColor(arenaCtx, CGSizeMake(0, 0), 3.0, wsh);
+    CGContextSetFillColorWithColor(arenaCtx, white);
     int shown = _mars.pnprocs < 160 ? _mars.pnprocs : 160;
     for (int k = 0; k < shown; k++) {
         CWProcess p = _mars.procs[(_mars.phead + k) % CW_MAX_PROCESSES];
@@ -1504,34 +1653,54 @@ static int cwDrawWrapped(NSString *s, CGFloat x, CGFloat yTop, CGFloat w,
         if (i < 0 || i >= CW_CORESIZE) continue;
         int col = i % kCols, row = i / kCols;
         CGFloat s = MAX(2.0, cell * 0.46);
-        CGContextFillRect(ctx, CGRectMake(ox + col * cell + (cell - s) * 0.5,
-                                          oy + (kRows - 1 - row) * cell + (cell - s) * 0.5,
-                                          s, s));
+        CGContextFillRect(arenaCtx, CGRectMake(ox + col * cell + (cell - s) * 0.5,
+                                               oy + (kRows - 1 - row) * cell + (cell - s) * 0.5,
+                                               s, s));
     }
-    CGContextSetShadowWithColor(ctx, CGSizeZero, 0, NULL);
+    CGContextSetShadowWithColor(arenaCtx, CGSizeZero, 0, NULL);
     CGColorRelease(wsh);
     CGColorRelease(white);
 
-    /* CRT phosphor glass: horizontal scanlines + soft corner vignette */
-    static CGRect scanlines[420];
-    int nscan = 0;
-    for (CGFloat yy = oy; yy < oy + gridH && nscan < 420; yy += 3.0)
-        scanlines[nscan++] = CGRectMake(ox, yy, gridW, 1.0);
-    CGColorRef sl = cwCG(0.0, 0.0, 0.0, 0.16);
-    CGContextSetFillColorWithColor(ctx, sl);
-    CGContextFillRects(ctx, scanlines, (size_t)nscan);
-    CGColorRelease(sl);
+    if (crtOn) {
+        /* Single-pass Metal phosphor optic replaces the flat scanline overlay. */
+        int pw = (int)arenaBmpW, ph = (int)arenaBmpH;
+        if (!_crtPass) {
+            _crtPass = [[CWCRTPass alloc] initWithWidth:pw height:ph];
+        }
+        CWCRTPass *pass = (CWCRTPass *)_crtPass;
+        CGImageRef raw = [arenaRep CGImage];
+        if (raw && pass) {
+            /* Warm the persistence buffer with a few decaying passes so the
+               still capture carries real phosphor trails, not just one frame. */
+            for (int w = 0; w < 3; w++) [pass feedCGImage:raw decay:0.60f];
+            CGImageRef cooked = [pass currentDisplayImage];
+            if (cooked) {
+                CGContextDrawImage(ctx, CGRectMake(arenaShiftX, arenaShiftY, arenaBmpW, arenaBmpH), cooked);
+                CGImageRelease(cooked);
+            }
+        }
+    } else {
+        /* CRT phosphor glass: horizontal scanlines + soft corner vignette */
+        static CGRect scanlines[420];
+        int nscan = 0;
+        for (CGFloat yy = oy; yy < oy + gridH && nscan < 420; yy += 3.0)
+            scanlines[nscan++] = CGRectMake(ox, yy, gridW, 1.0);
+        CGColorRef sl = cwCG(0.0, 0.0, 0.0, 0.16);
+        CGContextSetFillColorWithColor(arenaCtx, sl);
+        CGContextFillRects(arenaCtx, scanlines, (size_t)nscan);
+        CGColorRelease(sl);
 
-    CGColorSpaceRef cspace = CGColorSpaceCreateDeviceRGB();
-    CGFloat locs[2] = { 0.55, 1.0 };
-    CGFloat comps[8] = { 0, 0, 0, 0.0,  0, 0, 0, 0.36 };
-    CGGradientRef vig = CGGradientCreateWithColorComponents(cspace, comps, locs, 2);
-    CGPoint vcenter = CGPointMake(ox + gridW * 0.5, oy + gridH * 0.5);
-    CGContextDrawRadialGradient(ctx, vig, vcenter, MIN(gridW, gridH) * 0.30,
-                                vcenter, MAX(gridW, gridH) * 0.72,
-                                kCGGradientDrawsAfterEndLocation);
-    CGGradientRelease(vig);
-    CGColorSpaceRelease(cspace);
+        CGColorSpaceRef cspace = CGColorSpaceCreateDeviceRGB();
+        CGFloat locs[2] = { 0.55, 1.0 };
+        CGFloat comps[8] = { 0, 0, 0, 0.0,  0, 0, 0, 0.36 };
+        CGGradientRef vig = CGGradientCreateWithColorComponents(cspace, comps, locs, 2);
+        CGPoint vcenter = CGPointMake(ox + gridW * 0.5, oy + gridH * 0.5);
+        CGContextDrawRadialGradient(arenaCtx, vig, vcenter, MIN(gridW, gridH) * 0.30,
+                                    vcenter, MAX(gridW, gridH) * 0.72,
+                                    kCGGradientDrawsAfterEndLocation);
+        CGGradientRelease(vig);
+        CGColorSpaceRelease(cspace);
+    }
 
     /* Telemetry: full-height right column (wide) or 2x2 compact grid (narrow) */
     if (wide && sideW > 0) {

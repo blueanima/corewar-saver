@@ -10,6 +10,7 @@
 #define CW_MAX_CYCLES    120000
 #define CW_MAX_SOURCE    4096
 #define CW_MAX_EVENTS    48
+#define CW_MAX_READS    160
 #define CW_MAX_TRACE     20
 
 typedef enum {
@@ -38,6 +39,18 @@ typedef struct {
     int pc;
 } CWEvent;
 
+/* Read-side observability kept in its own ring so it never displaces
+   WRITE/BOMB/KILL/SPLIT/ROUND events or changes engine semantics.
+   Used by the X-ray core view to draw read rays; engine values unchanged. */
+typedef struct {
+    uint32_t cycle;
+    int warrior;
+    int pc;
+    int addr;
+    int is_b;
+    CWOpcode op;
+} CWReadEvent;
+
 typedef struct {
     CWOpcode op;
     CWModifier mod;
@@ -60,6 +73,7 @@ typedef struct {
 typedef struct {
     int warrior;
     int pc;
+    int pid;            /* stable identity for presentation-layer thread trails */
 } CWProcess;
 
 typedef struct {
@@ -88,6 +102,10 @@ typedef struct {
     /* Observability: events and live instruction trace. */
     CWEvent events[CW_MAX_EVENTS];
     int evhead, evcount;
+    CWReadEvent reads[CW_MAX_READS];
+    int rdhead, rdcount;
+    uint32_t total_reads;
+    int next_pid;
     uint32_t total_writes, total_bombs, total_kills, total_splits;
     int last_pc, last_warrior;
     CWOpcode last_op;

@@ -358,6 +358,21 @@ static void cw_push_event(CWMars *m, int kind, int warrior, int addr, int pc)
     if (m->evcount < CW_MAX_EVENTS) m->evcount++;
 }
 
+static void cw_push_read(CWMars *m, int warrior, int pc, int addr,
+                         int is_b, CWOpcode op)
+{
+    CWReadEvent *r = &m->reads[m->rdhead];
+    r->cycle = m->cycle;
+    r->warrior = warrior;
+    r->pc = pc;
+    r->addr = addr;
+    r->is_b = is_b;
+    r->op = op;
+    m->rdhead = (m->rdhead + 1) % CW_MAX_READS;
+    if (m->rdcount < CW_MAX_READS) m->rdcount++;
+    m->total_reads++;
+}
+
 void cw_init(CWMars *m, uint64_t seed)
 {
     memset(m, 0, sizeof(*m));
@@ -448,6 +463,7 @@ void cw_new_round(CWMars *m, const CWProgram *programs, int count)
         }
         m->procs[m->ptail].warrior = w;
         m->procs[m->ptail].pc = pos;
+        m->procs[m->ptail].pid = m->next_pid++;
         m->ptail = (m->ptail + 1) % CW_MAX_PROCESSES;
         m->pnprocs++;
         m->alive[w] = 1;
@@ -587,9 +603,15 @@ int cw_step(CWMars *m)
     memset(&ainst, 0, sizeof(ainst));
     memset(&binst, 0, sizeof(binst));
     if (aimm_flag) { ainst.op = CW_DAT; ainst.a = aimm; ainst.b = aimm; }
-    else ainst = m->core[aptr];
+    else {
+        ainst = m->core[aptr];
+        cw_push_read(m, p.warrior, pc, aptr, 0, ins.op);
+    }
     if (bimm_flag) { binst.op = CW_DAT; binst.a = bimm; binst.b = bimm; }
-    else binst = m->core[bptr];
+    else {
+        binst = m->core[bptr];
+        cw_push_read(m, p.warrior, pc, bptr, 1, ins.op);
+    }
 
     int nextpc = cw_wrap(pc + 1);
     int killed = 0;
@@ -689,12 +711,14 @@ int cw_step(CWMars *m)
     } else {
         m->procs[m->ptail].warrior = p.warrior;
         m->procs[m->ptail].pc = nextpc;
+        m->procs[m->ptail].pid = p.pid;
         m->ptail = (m->ptail + 1) % CW_MAX_PROCESSES;
         m->pnprocs++;
     }
     if (spawned && m->pnprocs < CW_MAX_PROCESSES) {
         m->procs[m->ptail].warrior = p.warrior;
         m->procs[m->ptail].pc = spawnpc;
+        m->procs[m->ptail].pid = m->next_pid++;
         m->ptail = (m->ptail + 1) % CW_MAX_PROCESSES;
         m->pnprocs++;
         m->alive[p.warrior]++;
